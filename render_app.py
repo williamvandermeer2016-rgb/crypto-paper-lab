@@ -42,14 +42,15 @@ def worker():
         try:
             with lock:
                 with contextlib.closing(load()) as db:
-                    bot.init(db); ts=int(time.time())//900*900; status='Scan running'; data=bot.live_data(db); bot.cycle(db,data,ts); save(db)
+                    bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); save(db)
                     buf=io.StringIO()
                     with contextlib.redirect_stdout(buf): bot.report(db)
                     latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'
+                    if errors: status+=' · '+ '; '.join(errors)
                     try: notify(db,ts)
                     except Exception: status+=' · Telegram error (check settings)'
         except Exception as e: status='Scan did not finish: '+type(e).__name__; print(status,flush=True)
-        time.sleep(max(5,900-time.time()%900+5))
+        time.sleep(max(5,300-time.time()%300+5))
 def authorized():
     a=request.authorization; key=os.getenv('DASHBOARD_PASSWORD',''); return bool(key and a and hmac.compare_digest(a.username or '', 'william') and hmac.compare_digest(a.password or '',key))
 @app.before_request
@@ -201,7 +202,7 @@ ERR='''{% if error %}<div class="card">{{ error }}</div>{% endif %}'''
 LANDING=HEAD+NAV('hero')+'''
 <div class="row" style="align-items:flex-end;padding:104px 0 72px;gap:48px">
 <div class="stack" style="gap:22px;max-width:640px">
-<div style="display:inline-flex;align-self:flex-start;align-items:center;gap:10px;padding:4px 14px 4px 4px;border-radius:999px;border:1px solid rgba(160,120,255,.35);background:rgba(255,255,255,.03);font-size:12px;color:#d8d8e0"><span style="background:#7b3fe4;color:#fff;padding:5px 11px;border-radius:999px;font-weight:500">V3 live</span><span>Paper trading · virtual money only</span></div>
+<div style="display:inline-flex;align-self:flex-start;align-items:center;gap:10px;padding:4px 14px 4px 4px;border-radius:999px;border:1px solid rgba(160,120,255,.35);background:rgba(255,255,255,.03);font-size:12px;color:#d8d8e0"><span style="background:#7b3fe4;color:#fff;padding:5px 11px;border-radius:999px;font-weight:500">V3 + Strategy Lab</span><span>Paper trading · virtual money only</span></div>
 <h1 style="margin:0;font-weight:300;font-size:clamp(44px,6vw,72px);line-height:1.05;letter-spacing:-.035em;color:#e9e9ee">The New Liquid<br><span style="background:linear-gradient(90deg,#8d8d99 0%,#4a4a55 70%,#2a2a33 100%);-webkit-background-clip:text;background-clip:text;color:transparent">Paper Trading</span></h1>
 <p class="lead" style="max-width:440px">Trading strategies run side by side against live market prices with virtual euros. Every fill is tracked, nothing real is at risk.</p>
 <div class="chips" style="padding-top:6px"><a class="pill" href="/trades">Start paper trading</a><a class="ghost" href="#how">How it works</a></div>
@@ -226,7 +227,7 @@ LANDING=HEAD+NAV('hero')+'''
 <div class="page" style="min-height:0;padding-top:72px" id="how"><div class="wrap">
 <div class="stack" style="padding-bottom:28px"><span class="eyebrow">How it works</span><h2 class="title" style="margin:0;font-weight:300;font-size:clamp(30px,4vw,40px);letter-spacing:-.03em">Strategies compete with virtual euros</h2></div>
 <div class="kpis">
-<div class="kpi"><small>01 · Scan</small><b style="font-size:18px;font-weight:500">Every 15 minutes</b><span class="muted" style="line-height:1.5">The bot pulls fresh market prices and lets each strategy decide to buy, hold or sell.</span></div>
+<div class="kpi"><small>01 · Scan</small><b style="font-size:18px;font-weight:500">Every 5 / 15 minutes</b><span class="muted" style="line-height:1.5">The bot pulls fresh market prices and lets each strategy decide to buy, hold or sell.</span></div>
 <div class="kpi"><small>02 · Trade on paper</small><b style="font-size:18px;font-weight:500">€1,000 per strategy</b><span class="muted" style="line-height:1.5">Each strategy and the benchmark start with their own virtual balance. Fees are counted, real money never moves.</span></div>
 <div class="kpi"><small>03 · Report</small><b style="font-size:18px;font-weight:500">Telegram + dashboard</b><span class="muted" style="line-height:1.5">Every trade is pushed to Telegram, with a full report every 4 hours. Results are stored after every scan.</span></div>
 </div>
@@ -287,7 +288,7 @@ RESULTS=HEAD+NAV('page')+'''
 </tbody></table></div></section>
 <p class="note">Last stored scan: {{ data.last|when }} · <span class="status">{{ status }}</span></p>
 <script>
-const H={{ data.history|tojson }};const colors=['#9fb0ff','#6ee7b7','#f8c56d','#c4a4ff','#ff9e9e','#64d8ff','#e9a1d9'];const $=id=>document.getElementById(id);let enabled=new Set(Object.keys(H));
+const H={{ data.history|tojson }};const colors=['#9fb0ff','#6ee7b7','#f8c56d','#c4a4ff','#ff9e9e','#64d8ff','#e9a1d9','#d1d56b'];const $=id=>document.getElementById(id);let enabled=new Set(Object.keys(H));
 Object.keys(H).forEach((n,i)=>{let l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;c.style.accentColor=colors[i%colors.length];c.onchange=()=>{c.checked?enabled.add(n):enabled.delete(n);draw()};l.style.color=colors[i%colors.length];l.append(c,document.createTextNode(n));$('legend').append(l)});
 function draw(){const svg=$('chart');svg.replaceChildren();let all=Object.values(H).flat();let end=all.length?Math.max(...all.map(p=>p[0])):0;let start=end-Number($('range').value)*86400;let series=Object.entries(H).map(([n,p],i)=>({n,p:p.filter(v=>v[0]>=start),color:colors[i%colors.length]})).filter(s=>enabled.has(s.n));let points=series.flatMap(s=>s.p);
 function el(tag,attrs,txt){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let k in attrs)e.setAttribute(k,attrs[k]);if(txt!==undefined)e.textContent=txt;svg.append(e);return e}

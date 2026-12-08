@@ -1,0 +1,117 @@
+"""Experimental long-only reconstructions from video frames; not exact creator rules."""
+from datetime import datetime, time as clock
+from zoneinfo import ZoneInfo
+import json, time
+NAMES=['Pat Extreme SR','Soup 8AM IFVG','SLC Structure','TJR Liquidity','Pat EMA100']
+import extra_strategies as extra
+NAMES += extra.NAMES
+BACKTEST_ONLY=set(extra.NAMES)
+FAST={'Soup 8AM IFVG','TJR Liquidity'}
+NY=ZoneInfo('America/New_York')
+
+def aggregate(rows,step,source=60):
+    groups={}
+    for r in rows: groups.setdefault(r[0]//step*step,[]).append(r)
+    return [[t,g[0][1],max(x[2] for x in g),min(x[3] for x in g),g[-1][4],sum(x[5] for x in g)] for t,g in groups.items() if len(g)==step//source and g[0][0]==t and all(y[0]-x[0]==source for x,y in zip(g,g[1:]))]
+
+def pivots(a,k=2):
+    return ([a[i][2] for i in range(k,len(a)-k) if a[i][2]>max(x[2] for x in a[i-k:i]+a[i+1:i+k+1])], [a[i][3] for i in range(k,len(a)-k) if a[i][3]<min(x[3] for x in a[i-k:i]+a[i+1:i+k+1])])
+
+def bullish_ifvg(a):
+    # Bearish three-candle gap inverted by a later close through upper edge.
+    if len(a)<5:return False
+    for i in range(max(2,len(a)-12),len(a)-1):
+        upper=a[i-2][3]; lower=a[i][2]
+        if lower<upper and a[-2][4]<=upper<a[-1][4] and all(x[4]<=upper for x in a[i:-1]):return True
+    return False
+
+def setup(name,rows,ts):
+    import bot
+    step=60 if name in FAST else 300
+    a=[r for r in rows if r[0]+step<=ts]
+    if len(a)<120 or a[-1][0]!=ts-step or any(y[0]-x[0]!=step for x,y in zip(a,a[1:])):return None
+    r=a[-1]; prev=a[-2]; p=r[4]; A=bot.atr(a); bullish=p>r[1]; c=[x[4] for x in a]; highs,lows=pivots(a[:-1]); target=None
+    if A<=0:return None
+    if name in extra.NAMES:return extra.setup(name,a,ts,A)
+    if name=='Pat Extreme SR':
+        prior=a[-50:-2]; lo=min(x[3] for x in prior); hi=max(x[2] for x in prior)
+        ok=prev[3]<=lo+.35*A and abs(prev[4]-prev[1])<=.5*A and bullish and p>prev[2] and p-r[1]>=.7*A
+        stop=min(lo,prev[3],r[3])-.15*A;target=hi
+    elif name=='Pat EMA100':
+        e=bot.ema(c,100); old=bot.ema(c[:-1],100)
+        near=[x for x in lows if abs(x-e)<=A]
+        ok=bool(near) and p>e and e>old and r[3]<=e+.25*A and bullish and p>prev[4]
+        stop=min(r[3],max(near) if near else r[3])-.2*A
+        target=min([x for x in highs if x>p],default=0)
+    elif name=='SLC Structure':
+        h=aggregate(a,900,300); hh,ll=pivots(h[:-1]);
+        if len(hh)<2 or len(ll)<2:return None
+        level=ll[-1]; ok=hh[-1]>hh[-2] and ll[-1]>ll[-2] and r[3]<=level+.5*A and r[3]>=level-.5*A and bullish and p>prev[2]
+        stop=min(r[3],level)-.2*A;target=hh[-1]
+    elif name=='Soup 8AM IFVG':
+        day=datetime.fromtimestamp(ts,NY).date(); start=int(datetime.combine(day,clock(8),NY).timestamp()); end=start+3600
+        opening=[x for x in a if start<=x[0]<end]
+        if len(opening)!=60 or not end<ts<=end+3*3600:return None
+        lo=min(x[3] for x in opening);target=max(x[2] for x in opening)
+        after=[x for x in a if end<=x[0]]; sweep=[x for x in after[-30:] if x[3]<lo]
+        ok=bool(sweep) and p>lo and bullish_ifvg(after)
+        stop=min(x[3] for x in sweep)-.1*A if sweep else 0
+    elif name=='TJR Liquidity':
+        f=aggregate(a,300); h=aggregate(a,3600); four=aggregate(a,14400)
+        if len(f)<25 or len(h)<2:return None
+        levels=[x[3] for x in h[-4:-1]+four[-2:-1]]
+        # Prior NY session low, only if complete within input window.
+        day=datetime.fromtimestamp(ts,NY).date(); start=int(datetime.combine(day,clock(9,30),NY).timestamp())
+        session=[x for x in a if start<=x[0]<start+3600]
+        if len(session)==60 and h[-1][0]>=start+3600:levels.append(min(x[3] for x in session))
+        ok=False;stop=0
+        for i in range(max(6,len(f)-12),len(f)-1):
+            b=f[i]; swing=max(x[2] for x in f[i-5:i]); sweeps=[x for x in f[i-5:i] if any(x[3]<l<x[4] for l in levels if x[0]>=h[-1][0])]
+            if not sweeps or not (b[4]>swing or bullish_ifvg(f[:i+1])):continue
+            low=min(x[3] for x in sweeps); mid=(low+b[2])/2
+            gap=(f[i-2][2],b[3]) if b[3]>f[i-2][2] else None
+            retest=any(x[3]<=mid<=x[2] or (gap and x[3]<=gap[1] and x[2]>=gap[0]) for x in f[i+1:])
+            if retest and (p>max(x[2] for x in a[-6:-1]) or bullish_ifvg(a)) and p>low:
+                ok=True;stop=low-.1*A;break
+    else:raise ValueError(name)
+    return (stop,target) if ok and 0<stop<p and (target is None or target>p) else None
+
+def cycle(db,data,ts,names,execution_prices=None):
+    import bot
+    for name in names:
+        step=60 if name in FAST else 300
+        key='last_'+name; row=db.execute('SELECT value FROM state WHERE key=?',(key,)).fetchone(); last=int(row[0]) if row else 0
+        if ts<=last:continue
+        d={c:[r for r in a if r[0]+step<=ts] for c,a in data.items()}
+        d={c:a for c,a in d.items() if a and a[-1][0]==ts-step and all(y[0]-x[0]==step for x,y in zip(a,a[1:]))}
+        held=list(db.execute('SELECT * FROM positions WHERE bot=?',(name,)))
+        if any(c not in d or d[c][0][0]>max(opened,last) for _,c,q,e,cost,stop,target,opened in held):continue
+        if not d:continue
+        row=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices=json.loads(row[0]) if row else {};prices.update({c:a[-1][4] for c,a in d.items()})
+        with db:
+            for _,c,q,e,cost,stop,target,opened in held:
+                for t,o,hi,lo,cl,v in d[c]:
+                    if t<opened or t+step<=last:continue
+                    if lo<=stop:bot.sell(db,name,c,q,cost,min(o,stop),t+step,'stop');break
+                    if hi>=target:bot.sell(db,name,c,q,cost,target,t+step,'target');break
+                    if name=='Quant NY EMA12':
+                        history=[x[4] for x in d[c] if x[0]<=t]
+                        if len(history)>=12:
+                            stop=max(stop,min(cl,bot.ema(history,12)))
+                            db.execute('UPDATE positions SET stop=? WHERE bot=? AND coin=?',(stop,name,c))
+            eq=bot.equity(db,name,prices); day=datetime.fromtimestamp(ts,NY).date().isoformat(); cash,old,base=db.execute('SELECT cash,day,day_equity FROM accounts WHERE bot=?',(name,)).fetchone()
+            if old!=day:base=eq;db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,name))
+            for c,a in d.items():
+                s=setup(name,a,ts); status='no_signal'; details={}
+                if eq<=base*.97:status='daily_limit'
+                elif db.execute('SELECT COUNT(*) FROM positions WHERE bot=?',(name,)).fetchone()[0]>=3:status='position_limit'
+                elif db.execute('SELECT 1 FROM positions WHERE bot=? AND coin=?',(name,c)).fetchone():status='already_held'
+                elif s:
+                    stop,target=s;p=execution_prices[c] if execution_prices is not None else a[-1][4];unit=p*(1+bot.SLIP)*(1+bot.FEE); risk=unit-stop*(1-bot.SLIP)*(1-bot.FEE);multiple=1 if name=='Erick Range Break' else 2;target=target or (unit+multiple*risk)/((1-bot.SLIP)*(1-bot.FEE));details=dict(stop=stop,target=target,price=p)
+                    if not 0<stop<p<target or risk<=0:status='invalid_fill'
+                    elif target*(1-bot.SLIP)*(1-bot.FEE)-unit<multiple*risk-1e-8:status='reward_too_low'
+                    else:
+                        cash=db.execute('SELECT cash FROM accounts WHERE bot=?',(name,)).fetchone()[0];budget=min(cash,eq*.01/risk*unit);status='buy' if budget>=10 else 'budget_too_low'
+                        if budget>=10:bot.buy(db,name,c,p,budget,stop,target,ts)
+                bot.log_signal(db,ts,name,c,status,details)
+            eq=bot.equity(db,name,prices);db.execute('UPDATE accounts SET peak=MAX(peak,?) WHERE bot=?',(eq,name));peak=db.execute('SELECT peak FROM accounts WHERE bot=?',(name,)).fetchone()[0];db.execute('INSERT OR REPLACE INTO research_equity VALUES(?,?,?,?)',(ts,name,eq,1-eq/peak));db.execute('INSERT OR REPLACE INTO state VALUES(?,?)',(key,str(ts)));db.execute("INSERT OR REPLACE INTO state VALUES('prices',?)",(json.dumps(prices),))

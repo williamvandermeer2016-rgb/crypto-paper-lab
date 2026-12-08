@@ -1,0 +1,32 @@
+CRYPTO PAPER LAB – STRATEGY LAB (experimenteel, uitsluitend virtueel)
+
+Basis: vorige ORB-update. Bestaande zes bots, ORB, benchmark en database behouden.
+Nieuwe live paperbots: Pat Extreme SR, SLC Structure, Pat EMA100 (5 minuten).
+Nieuwe uitsluitend historische bots: Soup 8AM IFVG, TJR Liquidity (1 minuut).
+Alle vijf nieuwe bots zijn beschikbaar in de gezamenlijke historische backtest.
+Geen shorts of leverage. Getoonde shortvoorbeelden zijn gespiegeld naar longlogica; dit is een eigen aanpassing, geen exacte replicatie. Geen echte orders.
+
+BRONNEN / MODELAANNAMES
+3: extreme support/resistance, kleine candle gevolgd door grote omkeercandle, doel tegenoverliggende zone. Eigen: 48 candles, ATR-drempels.
+4: Caveman ORB: samengevoegd met bestaande ORB; mogelijk afwijkende filterkeuze, geen aparte variant.
+5: 8 AM 1h range, 1m sweep + IFVG, doel andere rangegrens. Eigen: New York-tijd, 3 uur entryvenster, 30 min sweepvenster, definitie IFVG als close door bearish gap.
+6: SLC structure/level/confirmation. Eigen: 15m bevestigde swing highs/lows, 5m reactie op laatste swing low, vorige swing high als doel.
+7: TJR zichtbare lijst: sessie/1h/4h highs/lows, 5m BOS of IFVG, 5m EQ of FVG, 1m BOS of IFVG. Eigen: beperkte historische vensters, sessieproxy eerste NY uur, vooraf bekende niveaus, 2R netto doel en ATR buffer.
+8: EMA 100, supply/demand en terugkeer naar EMA. Eigen: 5m timeframe, bevestigde pivot low nabij EMA, ATR-tolerantie, bullish bevestiging, eerstvolgende bekende weerstand.
+9/10: algemene introducties, geen zelfstandige strategie vastgesteld uit steekproefbeelden. Geen volledige audioanalyse uitgevoerd.
+
+GEMEENSCHAPPELIJK
+Startkapitaal 1000 EUR per bot. Max 1% risico per nieuwe positie, 3 open posities, stop op nieuwe entries bij 3% dagverlies, 2R minimum na kosten. 0,4% fee en 0,05% slippage per zijde. Stop heeft voorrang als stop en target in dezelfde candle geraakt worden. Historische fills: volgende candle open; live fills: laatste gesloten candle als benadering. Open posities blijven open aan einde backtest.
+
+BACKTEST (lokaal)
+1. Installeer Python en dependencies: python -m pip install -r requirements.txt
+2. Plaats echte ononderbroken 1m EUR OHLCV-historie in map data_1m, minimaal BTC.csv, ETH.csv, SOL.csv; meer coins optioneel. Kolommen: time,open,high,low,close,volume. time is Unix UTC candle-start in seconden. Minimaal >210 uur gemeenschappelijke data voor warm-up; gebruik liefst maanden/jaren.
+3. python backtest_tiktok.py data_1m --out backtest_results
+4. Bekijk daily_report.txt en CSV-bestanden (trades, performance, signals, positions, market_data). Geen productiegegevens gewijzigd door de backtest.
+5. Test code: python -m unittest test_orb test_tiktok -v
+
+INSTALLATIE (alleen als live papertrading gewenst)
+Maak databasebackup. Upload gewijzigde bot.py, orb.py, render_app.py en nieuwe tiktok_strategies.py, backtest_tiktok.py, test_tiktok.py, deze handleiding naar bestaande GitHub repo. Indien eerdere ORB-update nog niet geïnstalleerd: upload ook alle overige bestanden uit deze ZIP (niet eventuele eigen secrets overschrijven). Deploy bestaande Render-service. Geen nieuwe database nodig. De drie 5m-bots krijgen automatisch nieuwe accounts. De twee 1m-bots zijn bewust niet live geactiveerd vanwege scanfrequentie/rate limits. Live scan gebruikt gedeelde 5m data en kan bij een te lange scan worden overgeslagen. Render Free kan slapen.
+
+VALIDATIE
+8 lokale unit tests geslaagd; korte gezamenlijke synthetische smoke-test uitgevoerd met 210h warm-up en 30 minuten testperiode; geen gesloten trades, dus geen bewijs voor signaalkwaliteit of winstgevendheid. Geen werkelijke marktbacktest, live Kraken/Render/PostgreSQL test, of volledige audiotranscriptie uitgevoerd. Vergelijk met een vaste coinlijst, identieke periode en out-of-sample data; historische kosten en fills zijn benaderingen. Controleer strategieën eerst op voldoende trades en gevoeligheid voor parameters.

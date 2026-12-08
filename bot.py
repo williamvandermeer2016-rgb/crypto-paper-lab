@@ -1,10 +1,12 @@
 import io, contextlib, os, csv
 from telegram_link import send
+import orb
+import tiktok_strategies as tik
 import json, time, sqlite3, urllib.request, urllib.parse, argparse, math, random
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parent
-COINS=['BTC','ETH','SOL','XRP','LINK']; BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; FEE=.004; SLIP=.0005
+COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; BOTS=LEGACY_BOTS+[orb.NAME]+[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]; FEE=.004; SLIP=.0005
 
 def ema(a,n):
     v=a[0]
@@ -119,16 +121,16 @@ def sell(db,b,c,q,cost,price,ts,reason):
     db.execute('UPDATE accounts SET cash=cash+? WHERE bot=?',(proceeds,b)); db.execute('DELETE FROM positions WHERE bot=? AND coin=?',(b,c)); db.execute('INSERT INTO trades(bot,coin,side,ts,price,qty,fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?)',(b,c,'SELL',ts,fill,q,fee,proceeds-cost,reason))
 
 def cycle(db,data,ts,execution_prices=None):
-    prices={c:a[-1][4] for c,(a,h) in data.items()}; day=datetime.fromtimestamp(ts,timezone.utc).date().isoformat()
+    data={c:([r for r in a if r[0]+900<=ts],[r for r in h if r[0]+3600<=ts]) for c,(a,h) in data.items()}; prices={c:a[-1][4] for c,(a,h) in data.items()}; day=datetime.fromtimestamp(ts,timezone.utc).date().isoformat()
     if not set(['BTC','ETH','SOL']).issubset(data): raise ValueError('Benchmarkdata ontbreekt; geen scan')
-    held={r[0] for r in db.execute('SELECT DISTINCT coin FROM positions')}
+    held={c for b,c in db.execute('SELECT bot,coin FROM positions') if b in LEGACY_BOTS}
     if not held.issubset(data): raise ValueError('Koersdata bestaande positie ontbreekt; geen scan')
     if any(len(a)<210 or len(h)<210 or ts-(a[-1][0]+900)>1800 for a,h in data.values()): raise ValueError('Onvoldoende of verouderde candles')
     last=db.execute("SELECT value FROM state WHERE key='last'").fetchone(); last=int(last[0]) if last else 0
     if last and ts<=last: return
     if last and any(data[c][0][0][0]>last for c in held): raise ValueError('Datagat: handmatige controle nodig')
     with db:
-        for b,c,q,e,cost,stop,target,opened in list(db.execute('SELECT * FROM positions WHERE bot!=?',('Benchmark',))):
+        for b,c,q,e,cost,stop,target,opened in [r for r in db.execute('SELECT * FROM positions') if r[0] in LEGACY_BOTS]:
             for t,o,hi,lo,cl,v in data[c][0]:
                 if t<opened or t+900<=last: continue
                 if lo<=stop: sell(db,b,c,q,cost,min(o,stop),t+900,'stop (conservatief bij dubbele hit)'); break
@@ -139,7 +141,7 @@ def cycle(db,data,ts,execution_prices=None):
         btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1
         snapshots={c:metrics(a,h,br) for c,(a,h) in data.items()}
         for c,m in snapshots.items(): db.execute('INSERT OR REPLACE INTO research_market VALUES(?,?,?)',(ts,c,json.dumps(m)))
-        for b in BOTS:
+        for b in LEGACY_BOTS:
             eq=equity(db,b,prices); cash,old_day,base=db.execute('SELECT cash,day,day_equity FROM accounts WHERE bot=?',(b,)).fetchone()
             if old_day!=day: base=eq; db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,b))
             if eq<=base*.97:
@@ -161,8 +163,9 @@ def cycle(db,data,ts,execution_prices=None):
                 cash=db.execute('SELECT cash FROM accounts WHERE bot=?',(b,)).fetchone()[0]; budget=min(cash,eq*.01/risk*unit)
                 log_signal(db,ts,b,c,'buy' if budget>=10 else 'budget_too_low',dict(snapshots[c],stop=stop,target=target,budget=budget,risk_eur=budget/unit*risk))
                 if budget>=10: buy(db,b,c,p,budget,stop,target,ts)
-        for b in BOTS+['Benchmark']:
+        for b in LEGACY_BOTS+['Benchmark']:
             eq=equity(db,b,prices); db.execute('UPDATE accounts SET peak=MAX(peak,?) WHERE bot=?',(eq,b)); peak=db.execute('SELECT peak FROM accounts WHERE bot=?',(b,)).fetchone()[0]; db.execute('INSERT OR REPLACE INTO research_equity VALUES(?,?,?,?)',(ts,b,eq,1-eq/peak if peak else 0))
+        old_prices=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices={**(json.loads(old_prices[0]) if old_prices else {}),**prices}
         db.execute("INSERT OR REPLACE INTO state VALUES('last',?)",(str(ts),)); db.execute("INSERT OR REPLACE INTO state VALUES('prices',?)",(json.dumps(prices),))
 
 def report(db):
@@ -194,14 +197,29 @@ def synthetic(ts):
         h=[[g[0][0],g[0][1],max(x[2] for x in g),min(x[3] for x in g),g[-1][4],sum(x[5] for x in g)] for g in [series[i:i+4] for i in range(0,1200,4)]];out[c]=(series,h)
     return out
 
+def live_tick(db,ts):
+    errors=[]
+    last=db.execute("SELECT value FROM state WHERE key='last'").fetchone()
+    slot=ts//900*900
+    if not last or int(last[0])<slot:
+        try: cycle(db,live_data(db),slot)
+        except Exception as e: errors.append('15m: '+str(e))
+    # Refresh the clock after the slower legacy scan; do not enter on an old candle.
+    now=int(time.time())//300*300
+    try: orb.live_scan(db,now)
+    except Exception as e: errors.append('ORB: '+str(e))
+    return errors
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--demo',action='store_true');p.add_argument('--once',action='store_true');p.add_argument('--report',action='store_true'); args=p.parse_args(); db=sqlite3.connect(ROOT/('demo.sqlite' if args.demo else 'paper.sqlite'));init(db)
     if args.report: report(db); export_research(db,ROOT/'research');return
     while True:
         try:
-            ts=int(time.time())//900*900
-            data=synthetic(ts) if args.demo else live_data(db); before=db.execute('SELECT COALESCE(MAX(id),0) FROM trades').fetchone()[0]
-            cycle(db,data,ts);report(db); export_research(db,ROOT/("demo_research" if args.demo else "research"))
+            ts=int(time.time())//300*300
+            if args.demo: cycle(db,synthetic(ts//900*900),ts//900*900)
+            else:
+                for error in live_tick(db,ts): print(error,flush=True)
+            report(db); export_research(db,ROOT/("demo_research" if args.demo else "research"))
             if not args.demo:
                 try:
                     pending=db.execute("SELECT value FROM state WHERE key='telegram_trade'").fetchone(); sent=int(pending[0]) if pending else 0
@@ -218,5 +236,5 @@ def main():
                 except Exception as e: print('Telegram melding mislukt:',e,flush=True)
         except Exception as e: print('SCAN OVERGESLAGEN:',e,flush=True)
         if args.once or args.demo: break
-        time.sleep(max(5,900-time.time()%900+5))
+        time.sleep(max(5,300-time.time()%300+5))
 if __name__=='__main__': main()

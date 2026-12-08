@@ -1,0 +1,22 @@
+CRYPTO PAPER LAB — V3 + TradeWithPat ORB (paper trading)
+
+UPDATE RENDER
+1. Download eerst een backup via het bestaande dashboard (/export). Controleer dat paper.sqlite in de export staat. Bewaar dit prive.
+2. Pak deze ZIP uit. Upload in de hoofdmap van dezelfde GitHub-repository uitsluitend bot.py, orb.py, backtest.py, backtest_orb.py, render_app.py, requirements.txt, test_orb.py en LEESMIJ_ORB.txt. Overschrijf gelijknamige codebestanden. Geen database, wachtwoorden of tokens uploaden.
+3. Commit de wijziging. Open de bestaande Render webservice, niet de PostgreSQL-service. Indien nodig: Manual Deploy > Deploy latest commit. Gebruik dezelfde DATABASE_URL, dezelfde service en dezelfde bestaande database. Start command blijft python render_app.py.
+4. Open dashboard en controleer acht accounts (zes oude strategieen, ORB, benchmark), bestaande trades en saldi, en logs. ORB start met EUR 1000; bestaande saldi worden niet gereset. Geen nieuwe database aanmaken of importeren.
+5. Bij probleem: stop de worker indien mogelijk en controleer logs en backup. Rol niet blind terug naar oude code wanneer ORB-posities open zijn; oude code kent de aparte 5m-exits niet.
+
+WERKWIJZE
+Video: eerste 15 minuten vanaf 09:30 Eastern, 5m breakout, EMA 200, retest van flip zone, stop buiten zone, target op volgende weerstand. Adaptatie: alleen long op EUR-cryptoparen; de universe-selectie is dezelfde als V3. Geen echte orders, shorts of leverage.
+Eigen testparameters: EMA200 op 5m; zone = +/-15% van de opening-range breedte om een bevestigde lokale top nabij range-high (of range-high als fallback); stop = zone-low min 5% van rangebreedte. Retest binnen 12 candles, wick raakt zone maar breekt ondergrens niet, bullish close boven zone en EMA; breakout vervalt bij close terug in range of onder EMA. Target = dichtstbijzijnde bevestigde swing high boven signaalprijs uit de laatste 24h; geen target = geen trade. Swing highs vereisen twee candles links en rechts (alleen reeds bekende candles). Nieuwe entries tot 12:30 New York, ook weekends omdat crypto 24/7 handelt; bestaande posities blijven bewaakt buiten sessie. Netto R:R >=2 na kosten. Risico 1% equity per positie, max drie open, daglimiet 3% equity (geen gegarandeerde verliesgrens), minimaal EUR 10 budget. Kosten 0,40% en slippage 0,05% per zijde, gelijk aan V3.
+
+SCANS EN BEPERKINGEN
+Zes originele strategieen blijven op 15m; ORB op 5m tijdens sessie en voor open posities. API-scans kosten tijd; vijf minuten is doelcadans, geen garantie. Alleen afgesloten candles. Live-paper fills zijn een benadering op basis van laatste gesloten candle plus slippage; geen echte uitvoerbare orderprijs. Backtest gebruikt volgende open. Bij dubbele stop/target in candle krijgt stop voorrang. Gaten voor open ORB-posities blokkeren ORB en worden gemeld. Render Free kan slapen, Kraken kan beperken, gratis database verloopt; geen betrouwbare 24/7 monitoring. Geen kunstmatige keepalive. ORB is een toetsbare interpretatie van de video, geen bewezen winstgevende strategie of exacte replica. Transacties, equity en afgewezen signalen worden opgeslagen in bestaande tabellen. Telegram gebruikt bestaande instellingen.
+
+BACKTEST EN CONTROLE
+Bestaande 15m backtest: python backtest.py candles --out backtest_results
+ORB: python backtest_orb.py candles5m --out orb_backtest_results
+Gebruik per EUR-paar een CSV (bijv. BTC.csv), kolommen time,open,high,low,close,volume. time = UTC Unix seconden bij start 5m candle; aaneengesloten; minstens 720 candles plus een zinvolle testperiode. Geen echte historische data inbegrepen. Open posities blijven aan einde open. Geen historische winstclaim.
+Lokale tests: python -m unittest -v test_orb
+Getest met synthetische data: setup, onvoldoende netto reward, geldige entry, dubbele uitvoering voorkomen, stop/target conflict, tijdzone, ontbrekende candles, geen toekomstdata, behoud bestaand saldo en legacy strategiepad. Python-syntax gecompileerd. Kraken, Render, PostgreSQL en Telegram niet live getest vanuit deze omgeving.

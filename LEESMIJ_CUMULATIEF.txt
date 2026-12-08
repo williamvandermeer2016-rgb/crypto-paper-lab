@@ -1,0 +1,28 @@
+CRYPTO PAPER LAB – CUMULATIEVE UPDATE (8 december 2026)
+Deze ZIP vervangt beide eerdere update-ZIP's. Alle code, geen database of geheimen.
+19 strategieën + Buy & Hold in gezamenlijke historische backtest. Live: oorspronkelijke 6 + ORB + Pat Extreme SR, SLC, Pat EMA100. 9 uitsluitend backtest: Soup, TJR en alle zeven nieuwe. Geen echte orders, shorts of leverage.
+
+INSTALLEREN OP BESTAANDE RENDER SERVICE
+1. Open je bestaande dashboard, kies Download reports. Bewaar paper_research.zip met paper.sqlite veilig lokaal. Upload deze database NIET op GitHub.
+2. Pak deze ZIP uit. Open de bestaande GitHub repository en de branch die Render gebruikt (meestal main).
+3. Add file > Upload files. Sleep alle uitgepakte bestanden (niet de ZIP of bovenliggende map) naar de upload. Controleer dat bot.py, render_app.py, orb.py, tiktok_strategies.py, extra_strategies.py, backtest_tiktok.py en requirements.txt op hetzelfde niveau staan. Commit changes. Behoud eigen overige bestanden en instellingen. Geen geheimen uploaden.
+4. Open bestaande Render webservice, controleer of auto-deploy al draait. Zo niet: Manual Deploy > Deploy latest commit. Behoud DATABASE_URL, DASHBOARD_PASSWORD, Telegram-variabelen en startcommand python render_app.py. Geen database opnieuw importeren of nieuwe service aanmaken.
+5. Controleer Logs en dashboard Results. Vergelijk oude saldi/transacties met je backup. Verwacht 10 paperbots plus benchmark; de negen backtest-only strategieën verschijnen niet als live accounts. Bij fout stop en controleer logs; gebruik vorige werkende deploy indien nodig.
+
+BACKTEST OP WINDOWS
+Open terminal in uitgepakte map. py -3 -m pip install -r requirements.txt
+py -3 -m unittest test_orb test_tiktok test_extra -v
+Maak data_1m met echte BTC.csv, ETH.csv, SOL.csv (optioneel meer EUR-paren). Kolommen time,open,high,low,close,volume; Unix UTC seconden bij candle start; aaneengesloten 1m data. >210 uur gemeenschappelijke warm-up plus testperiode. Liefst 12 maanden of meer. Geen marktdata inbegrepen.
+py -3 backtest_tiktok.py data_1m --out backtest_results
+Resultaten in backtest_results/daily_report.txt en CSV's. Backtest gebruikt aparte in-memory database. Geen productiegegevens gewijzigd. Langere datasets kunnen veel tijd en opslag kosten.
+
+NIEUWE MODELLEN / AANNAMES (allemaal experimenteel en 5m entries)
+12 Clarity: 15m sweep, 5m bullish FVG retest; 5 eerdere 15m candles als liquiditeitsproxy; 2R netto target.
+13 Erick: range breakout zonder retest of EMA; eigen aanname 09:30 NY 15m range, eerste close erboven, stop onder range, 1R netto target.
+14 Pat ORB IFVG: NY 15m range, breakout en latere bullish IFVG, close boven range, stop recente 6 candles, 2R netto target. Exacte entry en fib uit video niet volledig gereconstrueerd.
+16 AMN: structure break + fib pullback; eigen 50–62% zone, bevestigde pivot, ATR-drempels, bullish close, doel vorige high.
+17 Quant: eerste 5m close NY boven EMA12; stop onder eerste candle, trail naar EMA12 op gesloten candles (eigen invulling), geen vaste TP. Technische hoge target-sentinel in database; niet interpreteren als prijsdoel.
+18 AMAS: fib 50–62% retracement, vorige high als doel; eigen pivot- en bullish bevestigingsregels.
+19 Virgin: 15m sweep van vergelijkbare lows + demandzone proxy, bullish reactie; 2R netto enkelvoudige exit ipv getoonde gedeeltelijke exits.
+15 en 20: overlap met bestaande SLC/flip/retest; geen aparte bot. Andere eerdere strategieën zie LEESMIJ_STRATEGY_LAB.txt.
+Gemeenschappelijk: long-only spiegeling waar nodig, 1000 EUR, 1% risico per positie, max 3 open, dagverliesfilter 3%, kosten 0.4% per zijde, slippage 0.05% per zijde. Minimum 2R netto behalve Erick 1R en Quant trailing. Tijdvensters, exacte stops, zonegrenzen en confirmaties deels zelf gekozen. Geen volledige audiotranscriptie; geen exacte replica's. Geen bewijs voor winstgevendheid of claims in video's. Historische marktbacktest niet uitgevoerd, Render/Kraken/Postgres niet live getest. Gratis Render kan slapen; check ook vervaldatum van database. Eerst historische resultaten beoordelen, pas daarna nieuwe modellen activeren.

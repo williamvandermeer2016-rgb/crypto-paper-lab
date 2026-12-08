@@ -13,7 +13,7 @@ def run(folder,out):
     data={p.stem.upper():load(p) for p in sorted(Path(folder).glob('*.csv'))}; assert {'BTC','ETH','SOL'}<=data.keys(),'BTC.csv, ETH.csv, SOL.csv vereist'
     first=max(x[0][0] for x in data.values()); last=min(x[-1][0] for x in data.values()); data={c:{r[0]:r for r in rows} for c,rows in data.items()}; start=((first+3599)//3600)*3600+840*900
     if last<start: raise ValueError('Minimaal 210 volledige uren warming-up nodig')
-    db=sqlite3.connect(':memory:'); bot.init(db)
+    db=sqlite3.connect(':memory:'); bot.BOTS=bot.LEGACY_BOTS[:]; bot.init(db)
     for t in range(start,last+1,900):
         d={}; px={}
         for c,rows in data.items():
