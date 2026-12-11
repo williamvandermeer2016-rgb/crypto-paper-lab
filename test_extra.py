@@ -3,7 +3,7 @@ from datetime import datetime
 import bot,extra_strategies as ex,tiktok_strategies as tik,orb
 class TestExtra(unittest.TestCase):
  def test_registry(self):
-  self.assertEqual(len(set(bot.LEGACY_BOTS+[orb.NAME]+tik.NAMES)),19)
+  self.assertEqual(len(set(bot.LEGACY_BOTS+[orb.NAME]+tik.NAMES)),24)
   self.assertTrue(set(ex.NAMES).isdisjoint(bot.BOTS))
  def test_quant_entry_and_closed(self):
   t=int(datetime(2026,12,8,9,35,tzinfo=ex.NY).timestamp())
