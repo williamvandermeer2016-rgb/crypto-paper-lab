@@ -29,3 +29,11 @@ VALIDATIE
 - Rooktest op 16 dagen SYNTHETISCHE data (geen echte koersen): Strategy001, 002, HLHB en Bandtastic
   openen trades; Strategy003 gaf geen signaal (zeer strenge voorwaarden). Uitkomsten zeggen niets over
   winstgevendheid. Er is nog GEEN backtest op echte marktdata gedaan.
+
+HOGERE TIMEFRAMES + MET/ZONDER KOSTEN (backtest_ft.py)
+Knop: Actions > "Backtest FT timeframes" > Run workflow (standaard 12 maanden, 15m/1h/4h).
+Lokaal: python backtest_ft.py data_1m --timeframes 15m 1h 4h --out ft_results
+Per strategie en timeframe twee scenario's: 'met kosten' (0,4% fee + 0,05% slippage per kant) en
+'zonder kosten'. Is een strategie zelfs zonder kosten negatief, dan heeft hij geen voordeel.
+Uitvoer: ft_report.md (tabel), ft_summary.csv, ft_trades.csv (elke trade met R-waarde, voor risico-analyse).
+Kolom Kelly = theoretisch optimaal risico per trade; in de praktijk hooguit 1/4 tot 1/2 daarvan.

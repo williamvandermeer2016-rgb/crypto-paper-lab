@@ -80,6 +80,37 @@ def hammer(r):
 
 
 # ---------- signalen ----------
+def signal(name, a):
+    """Instapsignaal op de LAATSTE gesloten candle van a, op elke timeframe. Geeft stopprijs of None.
+    HLHB en Bandtastic worden hier op de timeframe van a zelf berekend (gebruikt door backtest_ft.py)."""
+    import bot
+    if len(a) < 110: return None
+    A = bot.atr(a); r = a[-1]; p = r[4]; c = [x[4] for x in a]
+    if A <= 0: return None
+    swing_stop = min(x[3] for x in a[-6:]) - .5 * A
+    stop = None
+    if name == 'FT Strategy001':
+        e20 = ema_series(c, 20); e50 = ema_series(c, 50); ho, hc = heikin_ashi_last(a)
+        if crossed_above(e20, e50) and hc > e20[-1] and ho < hc: stop = p - 1.5 * A
+    elif name == 'FT Strategy002':
+        tp = [(x[2] + x[3] + x[4]) / 3 for x in a]
+        if bot.rsi(c) < 30 and stoch_slowk(a) < 20 and p < bb_lower(tp, 20, 2) and hammer(r): stop = swing_stop
+    elif name == 'FT Strategy003':
+        rs = bot.rsi(c); e5 = ema_series(c, 5); e10 = ema_series(c, 10); fastk, fastd = stoch_fast(a)
+        trend = bot.ema(c, 50) > bot.ema(c, 100) or crossed_above(e5, e10)
+        if 0 < rs < 28 and p < sum(c[-40:]) / 40 and mfi(a) < 16 and trend and fastd > fastk and fastd > 0: stop = swing_stop
+    elif name == 'FT HLHB':
+        hl2 = [(x[2] + x[3]) / 2 for x in a]; e5 = ema_series(c, 5); e10 = ema_series(c, 10)
+        if bot.rsi(hl2[:-1], 10) <= 50 < bot.rsi(hl2, 10) and crossed_above(e5, e10) and bot.adx(a) > 25 and r[5] > 0:
+            stop = p - 1.5 * A
+    elif name == 'FT Bandtastic':
+        tp = [(x[2] + x[3] + x[4]) / 3 for x in a]
+        if p < bb_lower(tp, 20, 1) and r[5] > 0: stop = min(x[3] for x in a[-4:]) - .5 * A
+    else:
+        raise ValueError(name)
+    return stop if stop is not None and 0 < stop < p else None
+
+
 def setup(name, a, ts, A):
     """a: gesloten 5m-candles [t,o,h,l,c,v]; A: ATR(14) op 5m. Geeft (stop, target) of None."""
     import bot
