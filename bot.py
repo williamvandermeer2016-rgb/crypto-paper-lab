@@ -37,7 +37,7 @@ def public(endpoint):
     if data['error']: raise RuntimeError(str(data['error']))
     return data['result']
 
-PAIR_MAP={}
+PAIR_MAP={}; KEYS={}
 STABLE={'USD','USDT','USDC','DAI','EUR','EURT','EURC','PYUSD','USDE','USDG','FDUSD','TUSD','GBP','CHF','AUD','CAD','JPY','XAUT','PAXG','RLUSD','USD1','USDS','USDD','USDP','GUSD','EURS'}
 def universe(pairs,tickers,held=()):
     ranked=[]; mapping={}
@@ -46,7 +46,7 @@ def universe(pairs,tickers,held=()):
         if len(name)!=2 or name[1]!='EUR' or pair.get('status')!='online': continue
         c='BTC' if name[0]=='XBT' else name[0]
         if not c.isalnum() or c in STABLE: continue
-        mapping[c]=pair['altname']; t=tickers.get(key) or tickers.get(pair['altname'])
+        mapping[c]=pair['altname']; KEYS[c]=key; t=tickers.get(key) or tickers.get(pair['altname'])
         if not t: continue
         try:
             ask,bid,last=float(t['a'][0]),float(t['b'][0]),float(t['c'][0]); turnover=float(t['v'][1])*float(t['p'][1]); spread=(ask-bid)/((ask+bid)/2)
@@ -69,6 +69,20 @@ def live_data(db):
         except Exception as e: print(f'{c} overgeslagen: {e}',flush=True)
         time.sleep(1.1)
     return data
+
+def live_prices(fallback):
+    """Actuele vraagprijs (ask) per munt op het moment van uitvoeren; zo telt vertraging eerlijk mee.
+    fallback: {munt: slotkoers laatste candle}, gebruikt als Kraken een munt niet teruggeeft."""
+    out=dict(fallback)
+    try:
+        t=public('Ticker')
+        for c in fallback:
+            k=KEYS.get(c)
+            if k in t:
+                try: out[c]=float(t[k]['a'][0])
+                except (KeyError,ValueError,IndexError): pass
+    except Exception as e: print('Actuele koersen niet opgehaald, val terug op slotkoers:',e,flush=True)
+    return out
 
 def fetch(coin,interval):
     pair=PAIR_MAP.get(coin,('XBT' if coin=='BTC' else coin)+'EUR'); url='https://api.kraken.com/0/public/OHLC?'+urllib.parse.urlencode({'pair':pair,'interval':interval})
@@ -202,7 +216,8 @@ def live_tick(db,ts):
     last=db.execute("SELECT value FROM state WHERE key='last'").fetchone()
     slot=ts//900*900
     if not last or int(last[0])<slot:
-        try: cycle(db,live_data(db),slot)
+        try:
+            d=live_data(db); cycle(db,d,slot,live_prices({c:a[-1][4] for c,(a,h) in d.items() if a}))
         except Exception as e: errors.append('15m: '+str(e))
     # Refresh the clock after the slower legacy scan; do not enter on an old candle.
     now=int(time.time())//300*300

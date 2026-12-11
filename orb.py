@@ -130,8 +130,9 @@ def live_scan(db,ts):
         try: data[c]=bot.fetch(c,5)
         except Exception as e: print('5m',c,'overgeslagen:',e,flush=True)
         time.sleep(1.1)
-    if int(time.time())//STEP*STEP != ts:
-        raise ValueError('5m scan overschreed 5 minuten; geen verouderde instap')
+    # Verse klok na het ophalen; instap tegen de actuele koers (niet de oude slotkoers), dus vertraging telt eerlijk mee.
+    ts=int(time.time())//STEP*STEP
+    px=bot.live_prices({c:rows[-1][4] for c,rows in data.items() if rows})
     # Each engine keeps its own last processed timestamp and accounts.
-    try: cycle(db,data,ts)
-    finally: tik.cycle(db,data,ts,names)
+    try: cycle(db,data,ts,px)
+    finally: tik.cycle(db,data,ts,names,px)
