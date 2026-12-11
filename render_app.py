@@ -1,19 +1,32 @@
 """Single-instance experimental Render web service. PostgreSQL stores atomic SQLite snapshots."""
-import os,time,threading,sqlite3,io,contextlib,hmac,html,zipfile,tempfile
+import os,time,threading,sqlite3,io,contextlib,hmac,html,zipfile,tempfile,shutil
 from pathlib import Path
 from flask import Flask,request,Response,send_file,render_template_string
 import json
 from datetime import datetime, timezone
 import psycopg
-import bot
+import bot, storage
 from telegram_link import send
 try:
     from zoneinfo import ZoneInfo; NL=ZoneInfo('Europe/Amsterdam')
 except Exception: NL=timezone.utc
 app=Flask(__name__); lock=threading.Lock(); status='No scan yet'; latest=''; dbpath=Path('/tmp/crypto_paper.sqlite')
 
+DB_PATH=os.getenv('DB_PATH')          # gezet = lokale modus (eigen server); leeg = oude Render/PostgreSQL-modus
+LOCAL=bool(DB_PATH)
+SEED=Path(__file__).resolve().parent/'seed'/'paper_seed.sqlite'
+if LOCAL: dbpath=Path(DB_PATH)
+
 def connect(): return psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=15)
+def open_local():
+    if not dbpath.exists():
+        if SEED.exists():
+            dbpath.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(SEED,dbpath)
+            print('Database aangemaakt uit seed/paper_seed.sqlite (backup 8 dec 2026)',flush=True)
+        elif os.getenv('ALLOW_NEW_PAPER_ACCOUNT')!='yes': raise RuntimeError('Geen database; zet seed terug of sta een nieuwe test expliciet toe.')
+    db=sqlite3.connect(dbpath,timeout=30); db.execute('PRAGMA journal_mode=WAL'); db.execute('PRAGMA synchronous=NORMAL'); return db
 def load():
+    if LOCAL: return open_local()
     with connect() as p:
         p.execute('CREATE TABLE IF NOT EXISTS paper_snapshot (id integer PRIMARY KEY, payload bytea NOT NULL)')
         row=p.execute('SELECT payload FROM paper_snapshot WHERE id=1').fetchone()
@@ -23,7 +36,9 @@ def load():
         dbpath.unlink(missing_ok=True)
     return sqlite3.connect(dbpath)
 def save(db):
-    db.commit(); payload=db.serialize()
+    db.commit()
+    if LOCAL: return                      # lokaal: alleen gewijzigde rijen worden geschreven
+    payload=db.serialize()
     with connect() as p: p.execute('INSERT INTO paper_snapshot VALUES(1,%s) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',(payload,))
 def notify(db,ts):
     row=db.execute("SELECT value FROM state WHERE key='telegram_trade'").fetchone(); sent=int(row[0]) if row else 0
@@ -42,7 +57,7 @@ def worker():
         try:
             with lock:
                 with contextlib.closing(load()) as db:
-                    bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); save(db)
+                    bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); storage.retention(db,vacuum=LOCAL); save(db)
                     buf=io.StringIO()
                     with contextlib.redirect_stdout(buf): bot.report(db)
                     latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'
@@ -67,7 +82,7 @@ def dashboard_data(db,trade_limit=25):
     for name,cash in db.execute('SELECT bot,cash FROM accounts'):
         value=bot.equity(db,name,prices)
         n,pnl,wins=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0),COALESCE(SUM(CASE WHEN pnl>0 THEN 1 ELSE 0 END),0) FROM trades WHERE bot=? AND side='SELL'",(name,)).fetchone()
-        dd=db.execute('SELECT MAX(drawdown) FROM research_equity WHERE bot=?',(name,)).fetchone()[0]
+        dd=storage.max_dd(db,name)
         accounts.append(dict(name=name,value=value,cash=cash,ret=(value/1000-1)*100,n=n,pnl=pnl,win=wins/n*100 if n else None,dd=dd*100 if dd is not None else None))
     accounts.sort(key=lambda a:a['value'],reverse=True)
     history={a['name']:[] for a in accounts}
@@ -83,6 +98,9 @@ def dashboard_data(db,trade_limit=25):
 
 def read_snapshot(**kw):
     # Read a committed snapshot independently of the trading worker; never write to it.
+    if LOCAL:
+        if not dbpath.exists(): return None
+        with contextlib.closing(sqlite3.connect(f'file:{dbpath}?mode=ro',uri=True,timeout=30)) as db: return dashboard_data(db,**kw)
     with connect() as p:
         row=p.execute('SELECT payload FROM paper_snapshot WHERE id=1').fetchone()
     if not row: return None
@@ -323,7 +341,7 @@ def results_page():
 
 @app.get('/export')
 def export():
-    if not lock.acquire(timeout=1): return 'Scan running, try again shortly',503
+    if not lock.acquire(timeout=30): return 'Scan running, try again shortly',503
     try:
         with contextlib.closing(load()) as db, tempfile.TemporaryDirectory() as tmp:
             bot.init(db); bot.export_research(db,tmp); buf=io.BytesIO()
@@ -333,8 +351,12 @@ def export():
             buf.seek(0); return send_file(buf,mimetype='application/zip',as_attachment=True,download_name='paper_research.zip')
     finally: lock.release()
 if __name__=='__main__':
-    for key in ('DATABASE_URL','DASHBOARD_PASSWORD'):
+    for key in ('DASHBOARD_PASSWORD',)+(() if LOCAL else ('DATABASE_URL',)):
         if not os.getenv(key): raise SystemExit('Ontbrekende omgevingsvariabele: '+key)
+    print('Modus:', 'lokale database '+str(dbpath) if LOCAL else 'PostgreSQL-snapshot (Render)',flush=True)
     if os.getenv('PAUSE_SCANNER')=='yes': status='Scanner gepauzeerd (PAUSE_SCANNER=yes) - alleen dashboard/export'; print(status,flush=True)
     else: threading.Thread(target=worker,daemon=True).start()
-    app.run(host='0.0.0.0',port=int(os.getenv('PORT','10000')),debug=False,use_reloader=False)
+    host,port=os.getenv('HOST','0.0.0.0'),int(os.getenv('PORT','10000'))
+    try:
+        from waitress import serve; serve(app,host=host,port=port,threads=4)
+    except ImportError: app.run(host=host,port=port,debug=False,use_reloader=False)
