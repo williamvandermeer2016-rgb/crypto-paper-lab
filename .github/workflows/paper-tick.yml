@@ -1,0 +1,79 @@
+name: Paper trading scan
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'        # elke 5 minuten (GitHub start soms een paar minuten later)
+  workflow_dispatch: {}          # handmatig starten via tabblad Actions
+
+concurrency:
+  group: paper-trading           # nooit twee scans tegelijk op dezelfde database
+  cancel-in-progress: false
+
+permissions:
+  contents: write                # alleen nodig voor de dagelijkse backup op branch 'data'
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -q -r requirements.txt
+
+      - name: Database terugzetten (laatste cache)
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: state/paper.sqlite
+          key: paperdb-${{ github.run_id }}
+          restore-keys: paperdb-
+
+      - name: Geen cache? Dan van branch 'data', anders seed
+        if: steps.restore.outputs.cache-matched-key == ''
+        run: |
+          mkdir -p state
+          if git fetch -q origin data 2>/dev/null && git show origin/data:paper.sqlite > state/paper.sqlite 2>/dev/null; then
+            echo "Hersteld vanaf branch data"
+          else
+            rm -f state/paper.sqlite; echo "Start vanaf seed/paper_seed.sqlite"
+          fi
+
+      - name: Scan
+        env:
+          DB_PATH: state/paper.sqlite
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DASHBOARD_PASSWORD: unused
+          DAILY_REPORT: yes
+        run: python gh_tick.py
+
+      - name: Database bewaren (cache)
+        if: always() && hashFiles('state/paper.sqlite') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state/paper.sqlite
+          key: paperdb-${{ github.run_id }}
+
+      - name: Dagelijkse backup naar branch 'data' (eerste scan na 03:00 UTC)
+        if: success()
+        run: |
+          git fetch -q origin data || true
+          LAST=$(git log -1 --format=%cd --date=format:%Y-%m-%d origin/data 2>/dev/null || echo none)
+          TODAY=$(date -u +%Y-%m-%d)
+          if [ "$LAST" = "$TODAY" ] || [ "$(date -u +%H)" -lt 3 ]; then echo "Backup vandaag al gedaan"; exit 0; fi
+          sqlite3 state/paper.sqlite ".backup /tmp/paper.sqlite"
+          [ "$(sqlite3 /tmp/paper.sqlite 'PRAGMA integrity_check')" = "ok" ]
+          cp state/daily_report.txt /tmp/daily_report.txt 2>/dev/null || true
+          git config user.name "paper-bot"; git config user.email "paper-bot@users.noreply.github.com"
+          git checkout -q --orphan data-tmp && git rm -rq --cached . && git clean -fdq -e state
+          cp /tmp/paper.sqlite paper.sqlite; cp /tmp/daily_report.txt . 2>/dev/null || true
+          git add paper.sqlite daily_report.txt 2>/dev/null || git add paper.sqlite
+          git commit -qm "Backup $TODAY"
+          git push -q -f origin data-tmp:data
+          echo "Backup gemaakt"

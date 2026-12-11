@@ -51,19 +51,23 @@ def notify(db,ts):
         with contextlib.redirect_stdout(buf): bot.report(db)
         if send('PAPER TRADING | '+bot.datetime.now(bot.timezone.utc).isoformat()+'\n'+buf.getvalue()):
             db.execute("INSERT OR REPLACE INTO state VALUES('telegram_report',?)",(str(bucket),)); save(db)
-def worker():
+def run_tick():
+    """Eén scan: data ophalen, strategieën draaien, opschonen, opslaan, Telegram. Gebruikt door worker en GitHub Actions."""
     global status,latest
+    with lock:
+        with contextlib.closing(load()) as db:
+            bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); storage.retention(db,vacuum=LOCAL); save(db)
+            buf=io.StringIO()
+            with contextlib.redirect_stdout(buf): bot.report(db)
+            latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'
+            if errors: status+=' · '+ '; '.join(errors)
+            try: notify(db,ts)
+            except Exception: status+=' · Telegram error (check settings)'
+    return status
+def worker():
+    global status
     while True:
-        try:
-            with lock:
-                with contextlib.closing(load()) as db:
-                    bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); storage.retention(db,vacuum=LOCAL); save(db)
-                    buf=io.StringIO()
-                    with contextlib.redirect_stdout(buf): bot.report(db)
-                    latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'
-                    if errors: status+=' · '+ '; '.join(errors)
-                    try: notify(db,ts)
-                    except Exception: status+=' · Telegram error (check settings)'
+        try: run_tick()
         except Exception as e: status='Scan did not finish: '+type(e).__name__; print(status,flush=True)
         time.sleep(max(5,300-time.time()%300+5))
 def authorized():
