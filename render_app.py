@@ -335,4 +335,6 @@ def export():
 if __name__=='__main__':
     for key in ('DATABASE_URL','DASHBOARD_PASSWORD'):
         if not os.getenv(key): raise SystemExit('Ontbrekende omgevingsvariabele: '+key)
-    threading.Thread(target=worker,daemon=True).start(); app.run(host='0.0.0.0',port=int(os.getenv('PORT','10000')),debug=False,use_reloader=False)
+    if os.getenv('PAUSE_SCANNER')=='yes': status='Scanner gepauzeerd (PAUSE_SCANNER=yes) - alleen dashboard/export'; print(status,flush=True)
+    else: threading.Thread(target=worker,daemon=True).start()
+    app.run(host='0.0.0.0',port=int(os.getenv('PORT','10000')),debug=False,use_reloader=False)
