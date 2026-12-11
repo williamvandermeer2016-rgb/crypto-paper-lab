@@ -1,0 +1,31 @@
+CRYPTO PAPER LAB – FREQTRADE-STRATEGIEËN (alleen backtest, uitsluitend virtueel)
+
+Bron: https://github.com/freqtrade/freqtrade-strategies (gratis, open source).
+Nieuw bestand: freqtrade_strategies.py. Vijf nieuwe bots, allemaal BACKTEST_ONLY (draaien niet live).
+
+BOT               ORIGINEEL          INSTAPREGEL
+FT Strategy001    Strategy001 5m     EMA20 kruist boven EMA50, groene Heikin-Ashi candle boven EMA20 (trend)
+FT Strategy002    Strategy002 5m     RSI<30, Stoch slowK<20, close onder Bollinger 2σ, hamer-candle (bounce)
+FT Strategy003    Strategy003 5m     RSI<28, MFI<16, onder SMA40, EMA50>EMA100 of EMA5/10-kruising, fastD>fastK (bounce, zeldzaam)
+FT HLHB           hlhb 4h -> hier 1h RSI(10) kruist 50 omhoog + EMA5 kruist EMA10 omhoog + ADX>25 (trend)
+FT Bandtastic     Bandtastic 15m     close onder Bollinger 1σ (standaardparameters, mean reversion)
+
+BELANGRIJKE AANPASSINGEN (eigen keuzes, geen exacte kopie)
+- Alleen de instapregels zijn overgenomen. De freqtrade ROI-tabellen, vaste stoplosses (-10% tot -34%)
+  en exit-signalen zijn NIET overgenomen: die passen niet bij de labregels.
+- Exits volgen de gezamenlijke labregels: max 1% risico per trade, 3 open posities, 3% dagstop,
+  doel = 2R na 0,4% fee en 0,05% slippage per kant.
+  Stop: trendbots 1,5x ATR onder de prijs; bouncebots onder de laagste low van de laatste candles minus 0,5x ATR.
+- HLHB draait op 1h i.p.v. 4h (het backtestvenster is ~60 uur 5m-data; te kort voor 4h-indicatoren).
+- Indicatoren zijn zelf in Python nagebouwd (geen TA-Lib). Hamer-candle is een benadering.
+
+BACKTEST
+  python fetch_history.py --coins BTC ETH SOL XRP LINK --start 2025-12 --end 2026-11 --out data_1m
+  python backtest_tiktok.py data_1m --out backtest_results
+De FT-bots doen automatisch mee naast de bestaande bots. Vergelijk in daily_report.txt.
+
+VALIDATIE
+- python -m unittest test_freqtrade test_extra test_orb test_tiktok -v  (16 tests geslaagd)
+- Rooktest op 16 dagen SYNTHETISCHE data (geen echte koersen): Strategy001, 002, HLHB en Bandtastic
+  openen trades; Strategy003 gaf geen signaal (zeer strenge voorwaarden). Uitkomsten zeggen niets over
+  winstgevendheid. Er is nog GEEN backtest op echte marktdata gedaan.
