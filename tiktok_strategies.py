@@ -2,6 +2,7 @@
 from datetime import datetime, time as clock
 from zoneinfo import ZoneInfo
 import json, time
+from bisect import bisect_left
 NAMES=['Pat Extreme SR','Soup 8AM IFVG','SLC Structure','TJR Liquidity','Pat EMA100']
 import extra_strategies as extra
 NAMES += extra.NAMES
@@ -9,13 +10,53 @@ BACKTEST_ONLY=set(extra.NAMES)
 FAST={'Soup 8AM IFVG','TJR Liquidity'}
 NY=ZoneInfo('America/New_York')
 
+_CACHE={}
+def _memo(kind,rows,*args):
+    # Candles in een venster liggen vast (gesloten candles), dus dezelfde berekening op hetzelfde venster
+    # mag hergebruikt worden. Sleutel: eerste/laatste tijdstempel, lengte en parameters.
+    if not rows: return None,None
+    key=(kind,rows[0][0],rows[-1][0],len(rows),rows[-1][4],args)
+    if len(_CACHE)>20000: _CACHE.clear()
+    return key,_CACHE.get(key)
+
+def closed(rows,ts,step):
+    # Alleen candles die op tijdstip ts gesloten zijn (r[0]+step<=ts). Candles staan chronologisch.
+    if rows and rows[-1][0]+step<=ts: return list(rows)
+    return rows[:bisect_left(rows,[ts-step+1])]
+
 def aggregate(rows,step,source=60):
-    groups={}
-    for r in rows: groups.setdefault(r[0]//step*step,[]).append(r)
-    return [[t,g[0][1],max(x[2] for x in g),min(x[3] for x in g),g[-1][4],sum(x[5] for x in g)] for t,g in groups.items() if len(g)==step//source and g[0][0]==t and all(y[0]-x[0]==source for x,y in zip(g,g[1:]))]
+    key,hit=_memo('agg',rows,step,source)
+    if hit is not None: return [list(r) for r in hit]
+    out=[]; need=step//source; i=0; n=len(rows)
+    while i<n:
+        t=rows[i][0]//step*step; j=i+1
+        while j<n and rows[j][0]//step*step==t: j+=1
+        g=rows[i:j]
+        if j-i==need and g[0][0]==t:
+            ok=True; hi=g[0][2]; lo=g[0][3]
+            for x,y in zip(g,g[1:]):
+                if y[0]-x[0]!=source: ok=False; break
+                if y[2]>hi: hi=y[2]
+                if y[3]<lo: lo=y[3]
+            if ok: out.append([t,g[0][1],hi,lo,g[-1][4],sum(x[5] for x in g)])
+        i=j
+    if key: _CACHE[key]=tuple(tuple(r) for r in out)
+    return out
 
 def pivots(a,k=2):
-    return ([a[i][2] for i in range(k,len(a)-k) if a[i][2]>max(x[2] for x in a[i-k:i]+a[i+1:i+k+1])], [a[i][3] for i in range(k,len(a)-k) if a[i][3]<min(x[3] for x in a[i-k:i]+a[i+1:i+k+1])])
+    key,hit=_memo('piv',a,k)
+    if hit is not None: return list(hit[0]),list(hit[1])
+    H=[x[2] for x in a]; L=[x[3] for x in a]; n=len(a); hs=[]; ls=[]
+    for i in range(k,n-k):
+        h=H[i]; l=L[i]; hok=lok=True
+        for j in range(i-k,i+k+1):
+            if j==i: continue
+            if H[j]>=h: hok=False
+            if L[j]<=l: lok=False
+        if hok: hs.append(h)
+        if lok: ls.append(l)
+    if key: _CACHE[key]=(tuple(hs),tuple(ls))
+    return hs,ls
 
 def bullish_ifvg(a):
     # Bearish three-candle gap inverted by a later close through upper edge.
@@ -28,7 +69,7 @@ def bullish_ifvg(a):
 def setup(name,rows,ts):
     import bot
     step=60 if name in FAST else 300
-    a=[r for r in rows if r[0]+step<=ts]
+    a=closed(rows,ts,step)
     if len(a)<120 or a[-1][0]!=ts-step or any(y[0]-x[0]!=step for x,y in zip(a,a[1:])):return None
     r=a[-1]; prev=a[-2]; p=r[4]; A=bot.atr(a); bullish=p>r[1]; c=[x[4] for x in a]; highs,lows=pivots(a[:-1]); target=None
     if A<=0:return None
@@ -82,7 +123,7 @@ def cycle(db,data,ts,names,execution_prices=None):
         step=60 if name in FAST else 300
         key='last_'+name; row=db.execute('SELECT value FROM state WHERE key=?',(key,)).fetchone(); last=int(row[0]) if row else 0
         if ts<=last:continue
-        d={c:[r for r in a if r[0]+step<=ts] for c,a in data.items()}
+        d={c:closed(a,ts,step) for c,a in data.items()}
         d={c:a for c,a in d.items() if a and a[-1][0]==ts-step and all(y[0]-x[0]==step for x,y in zip(a,a[1:]))}
         held=list(db.execute('SELECT * FROM positions WHERE bot=?',(name,)))
         if any(c not in d or d[c][0][0]>max(opened,last) for _,c,q,e,cost,stop,target,opened in held):continue

@@ -1,0 +1,41 @@
+periode,strategie,eindwaarde,rendement_pct,trades,winrate_pct,profit_factor,gem_trade,fees,max_dd_pct,open_posities,beste_uur_nl,beste_munt,slechtste_munt
+bt_okt,Trend,929.9,-7.01,11,0.0,0.0,-6.37,42.42,7.73,0,6,LINK,BTC
+bt_okt,Breakout,720.23,-27.98,51,5.9,0.14,-5.41,207.02,28.94,1,19,ETH,BTC
+bt_okt,MeanReversion,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,Grid,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,MultiFactor,611.42,-38.86,87,4.6,0.09,-4.47,265.42,39.78,1,22,LINK,BTC
+bt_okt,Momentum,898.0,-10.2,12,0.0,0.0,-8.5,49.24,10.36,0,20,BTC,LINK
+bt_okt,TradeWithPat ORB,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,Pat Extreme SR,973.72,-2.63,3,0.0,0.0,-8.76,11.77,2.77,0,18,XRP,LINK
+bt_okt,Soup 8AM IFVG,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,SLC Structure,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,TJR Liquidity,391.06,-60.89,155,3.9,0.09,-3.93,512.36,61.19,2,3,SOL,BTC
+bt_okt,Pat EMA100,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,Clarity Sweep Imbalance,566.11,-43.39,90,2.2,0.04,-4.82,265.89,43.66,2,4,XRP,SOL
+bt_okt,Erick Range Break,786.25,-21.38,54,20.4,0.25,-3.99,179.97,22.16,1,14,ETH,BTC
+bt_okt,Pat ORB IFVG,874.77,-12.52,26,11.5,0.31,-4.74,118.77,15.88,2,15,LINK,SOL
+bt_okt,AMN Structure Fib,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,Quant NY EMA12,858.18,-14.18,23,0.0,0.0,-6.17,113.73,14.18,0,14,SOL,BTC
+bt_okt,AMAS Fib 50-62,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_okt,Virgin Sweep Zone,380.76,-61.92,171,2.3,0.05,-3.63,480.54,62.3,1,21,ETH,SOL
+bt_okt,Benchmark,880.97,-11.9,0,,,,3.59,15.53,3,,,
+bt_nov,Trend,923.59,-7.64,13,7.7,0.2,-5.88,49.99,7.64,0,12,SOL,XRP
+bt_nov,Breakout,738.58,-26.14,52,5.8,0.16,-5.05,172.92,26.81,2,6,SOL,BTC
+bt_nov,MeanReversion,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,Grid,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,MultiFactor,562.93,-43.71,109,10.1,0.21,-4.01,302.36,44.1,0,5,XRP,BTC
+bt_nov,Momentum,952.33,-4.77,8,12.5,0.31,-5.43,35.12,7.15,1,11,LINK,ETH
+bt_nov,TradeWithPat ORB,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,Pat Extreme SR,959.13,-4.09,8,12.5,0.4,-5.11,37.36,4.24,0,0,XRP,SOL
+bt_nov,Soup 8AM IFVG,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,SLC Structure,990.0,-1.0,1,0.0,0.0,-10.0,6.6,1.0,0,17,ETH,ETH
+bt_nov,TJR Liquidity,366.71,-63.33,180,4.4,0.11,-3.52,507.95,63.33,0,4,ETH,XRP
+bt_nov,Pat EMA100,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,Clarity Sweep Imbalance,503.2,-49.68,112,7.1,0.13,-4.45,305.03,50.83,2,8,SOL,BTC
+bt_nov,Erick Range Break,779.38,-22.06,36,8.3,0.1,-6.13,114.87,23.69,0,18,SOL,ETH
+bt_nov,Pat ORB IFVG,950.54,-4.95,14,21.4,0.45,-3.53,63.2,9.05,0,16,ETH,BTC
+bt_nov,AMN Structure Fib,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,Quant NY EMA12,843.47,-15.65,33,6.1,0.06,-4.74,140.02,15.65,0,15,SOL,BTC
+bt_nov,AMAS Fib 50-62,1000.0,0.0,0,,,,0,0.0,0,,,
+bt_nov,Virgin Sweep Zone,358.75,-64.13,175,4.0,0.1,-3.66,500.94,64.13,0,9,SOL,LINK
+bt_nov,Benchmark,777.78,-22.22,0,,,,3.59,30.14,3,,,
