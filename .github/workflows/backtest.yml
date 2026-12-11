@@ -1,0 +1,48 @@
+name: Backtest
+
+# Handmatig starten: tabblad Actions > Backtest > Run workflow.
+# Downloadt koershistorie, draait alle bots (ook backtest-only) en bewaart de resultaten
+# als downloadbaar bestand onderaan de run (Artifacts > backtest_results).
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Eerste maand (JJJJ-MM)'
+        default: '2026-08'
+      end:
+        description: 'Laatste maand (JJJJ-MM)'
+        default: '2026-11'
+      coins:
+        description: 'Munten, gescheiden door spaties'
+        default: 'BTC ETH SOL XRP LINK'
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - name: Koershistorie downloaden
+        run: python fetch_history.py --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data_1m
+      - name: Backtest draaien
+        run: python backtest_tiktok.py data_1m --out backtest_results --progress backtest_results_progress.log
+      - name: Samenvatting
+        if: always()
+        run: |
+          { echo '```'; cat backtest_results/daily_report.txt 2>/dev/null || echo "Geen rapport"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backtest_results
+          path: |
+            backtest_results/*.csv
+            backtest_results/daily_report.txt
+          retention-days: 30
