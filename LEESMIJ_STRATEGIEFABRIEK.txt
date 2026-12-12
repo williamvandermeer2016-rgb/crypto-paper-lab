@@ -16,3 +16,10 @@ Alleen wat in beide periodes werkt én logisch is, komt in aanmerking voor live 
 
 Uitvoer: grid_report.md (overzicht), grid_summary.csv (alle varianten met train/test-cijfers).
 Labregels: long-only, 1% risico, max 3 posities, 3% dagstop, 0,4% fee + 0,05% slippage per kant.
+
+WANNEER WERKT HET WEL EN NIET? (regime_analysis.py, draait automatisch mee)
+Per trade: tijdblok (NL, 4 uur), weekdag, BTC-trend (boven/onder SMA200), BTC-volatiliteit (hoog/laag),
+en de trend van de munt zelf. Gemeten op de laatst gesloten dag vóór de instap.
+'Robuust' = positief én beter dan de familie gemiddeld, in training ÉN test, met genoeg trades.
+Uitvoer: regime_report.md en regime_summary.csv. Gebruik robuuste combinaties als idee voor een nieuwe
+strategie (bijv. "Donchian, alleen als BTC stijgt") en test die daarna opnieuw.

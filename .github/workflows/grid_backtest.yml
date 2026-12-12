@@ -39,9 +39,13 @@ jobs:
         run: python fetch_history.py --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data_1m
       - name: Alle varianten testen
         run: python grid_backtest.py data_1m --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --out grid_results
+      - name: Wanneer werkt het wel en niet (uur, weekdag, trend, volatiliteit)
+        run: python regime_analysis.py grid_results/grid_trades.csv data_1m --split ${{ inputs.split }} --out grid_results
       - name: Samenvatting
         if: always()
-        run: cat grid_results/grid_report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "Geen rapport" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat grid_results/grid_report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "Geen rapport" >> "$GITHUB_STEP_SUMMARY"
+          cat grid_results/regime_report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

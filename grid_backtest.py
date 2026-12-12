@@ -34,7 +34,7 @@ def simulate(data, sigs, split_ts):
         for c in list(pos):                                           # verkoopsignaal vorige slot
             if c in rows and pos[c]['x']:
                 p = pos.pop(c); pr = p['q'] * rows[c][1] * (1 - SLIP) * (1 - FEE); cash += pr
-                trades.append((p['t'], (pr - p['cost']) / p['r']))
+                trades.append((p['t'], (pr - p['cost']) / p['r'], c))
         eq = cash + sum(p['q'] * last.get(c, p['e']) for c, p in pos.items())
         d = t // 86400
         if d != day: day = d; base = eq
@@ -54,13 +54,13 @@ def simulate(data, sigs, split_ts):
             _, o, h, l, cl, _ = rows[c]; p = pos[c]
             if l <= p['s']:
                 pos.pop(c); pr = p['q'] * min(o, p['s']) * (1 - SLIP) * (1 - FEE); cash += pr
-                trades.append((p['t'], (pr - p['cost']) / p['r'])); continue
+                trades.append((p['t'], (pr - p['cost']) / p['r'], c)); continue
             if idx[c][t] in sigs[c][1]: p['x'] = True
         for c, r in rows.items(): last[c] = r[4]
         eq = cash + sum(p['q'] * last[c] for c, p in pos.items())
         peak = max(peak, eq); maxdd = max(maxdd, 1 - eq / peak)
     for c, p in pos.items():                                          # einde test: tegen slot
-        pr = p['q'] * last[c] * (1 - SLIP) * (1 - FEE); cash += pr; trades.append((p['t'], (pr - p['cost']) / p['r']))
+        pr = p['q'] * last[c] * (1 - SLIP) * (1 - FEE); cash += pr; trades.append((p['t'], (pr - p['cost']) / p['r'], c))
     return trades, cash, maxdd, eq_split or 1000.0
 
 
@@ -75,6 +75,8 @@ def run(folder, tfs, split, out):
     raw = {p.stem.upper(): load(p) for p in sorted(Path(folder).glob('*.csv'))}
     out = Path(out); out.mkdir(parents=True, exist_ok=True); rows = []
     V = G.variants()
+    tfile = (out / 'grid_trades.csv').open('w', newline='', encoding='utf-8'); tw = csv.writer(tfile)
+    tw.writerow(['timeframe', 'strategie', 'familie', 'stop_atr', 'filter', 'munt', 'opened', 'R'])
     for tf in tfs:
         data = {c: aggregate(a, TF[tf], 60) for c, a in raw.items()}
         data = {c: b for c, b in data.items() if len(b) > 400}
@@ -92,11 +94,13 @@ def run(folder, tfs, split, out):
         for k, v in enumerate(V):
             sigs = {c: G.signals(I, v) for c, I in inds.items()}
             trades, eq, dd, eq_split = simulate(data, sigs, split_ts)
-            tr = rstats([r for t, r in trades if t < split_ts]); te = rstats([r for t, r in trades if t >= split_ts])
+            tr = rstats([r for t, r, _ in trades if t < split_ts]); te = rstats([r for t, r, _ in trades if t >= split_ts])
+            tw.writerows([tf, v['name'], v['base'], v['k'], int(v['filt']), c, t, round(r, 4)] for t, r, c in trades)
             rows.append(dict(timeframe=tf, strategie=v['name'], **{'train_' + a: b for a, b in tr.items()}, **{'test_' + a: b for a, b in te.items()},
                              rendement_train=eq_split / 10 - 100, rendement_test=(eq / eq_split - 1) * 100, rendement_totaal=eq / 10 - 100, max_drawdown=dd * 100))
             if k % 100 == 0: print(f'{tf}: {k}/{len(V)} varianten ({time.time() - t0:.0f}s)', flush=True)
         print(f'{tf}: klaar. Periode {datetime.fromtimestamp(start, timezone.utc):%Y-%m-%d} t/m {datetime.fromtimestamp(end, timezone.utc):%Y-%m-%d}, split {split}', flush=True)
+    tfile.close()
     rows = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
     with (out / 'grid_summary.csv').open('w', newline='', encoding='utf-8-sig') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
