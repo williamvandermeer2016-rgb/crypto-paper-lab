@@ -2,11 +2,12 @@ import io, contextlib, os, csv
 from telegram_link import send
 import orb
 import tiktok_strategies as tik
+import trend_live
 import json, time, sqlite3, urllib.request, urllib.parse, argparse, math, random
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parent
-COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; BOTS=LEGACY_BOTS+[orb.NAME]+[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]; FEE=.004; SLIP=.0005
+COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; BOTS=LEGACY_BOTS+[orb.NAME]+[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]+trend_live.NAMES; FEE=.004; SLIP=.0005
 
 def ema(a,n):
     v=a[0]
@@ -223,6 +224,8 @@ def live_tick(db,ts):
     now=int(time.time())//300*300
     try: orb.live_scan(db,now)
     except Exception as e: errors.append('ORB: '+str(e))
+    try: trend_live.live_scan(db,int(time.time()))
+    except Exception as e: errors.append('Dagtrend: '+str(e))
     return errors
 
 def main():
