@@ -1,0 +1,50 @@
+name: Strategiefabriek (alle varianten)
+
+# Handmatig: Actions > Strategiefabriek > Run workflow.
+# Test ~600 varianten per timeframe met een trainings- en testperiode. Uitslag bovenaan de run.
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Eerste maand (JJJJ-MM)'
+        default: '2022-01'
+      end:
+        description: 'Laatste maand (JJJJ-MM)'
+        default: '2026-11'
+      coins:
+        description: 'Munten'
+        default: 'BTC ETH SOL XRP LINK ADA DOGE AVAX DOT LTC'
+      timeframes:
+        description: 'Timeframes (1h 4h 1d)'
+        default: '1h 4h 1d'
+      split:
+        description: 'Start testperiode (JJJJ-MM-DD); daarvoor = training'
+        default: '2025-01-01'
+
+permissions:
+  contents: read
+
+jobs:
+  grid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - name: Koershistorie downloaden
+        run: python fetch_history.py --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data_1m
+      - name: Alle varianten testen
+        run: python grid_backtest.py data_1m --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --out grid_results
+      - name: Samenvatting
+        if: always()
+        run: cat grid_results/grid_report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "Geen rapport" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grid_results
+          path: grid_results/
+          retention-days: 30

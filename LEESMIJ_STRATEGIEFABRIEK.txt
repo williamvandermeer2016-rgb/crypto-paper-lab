@@ -1,0 +1,18 @@
+CRYPTO PAPER LAB – STRATEGIEFABRIEK (alleen backtest, virtueel)
+
+Wat: strategy_grid.py maakt automatisch ~600 varianten per timeframe (149 basisstrategieën uit 19 families
+x stop 2 of 3 ATR x wel/geen trendfilter EMA200). Met 1h, 4h en 1d zijn dat ~1.800 strategieën.
+Families (uit open-source verzamelingen op GitHub): SMA/EMA-crossovers, slot boven MA, Donchian/Turtle,
+RSI-terugkeer, RSI-momentum, Bollinger terugkeer en uitbraak, MACD, Supertrend, Keltner, Momentum (ROC),
+DMI/ADX, Heikin-Ashi, Parabolic SAR, Awesome Oscillator, Aroon, Stochastic, Williams Vix Fix, 3 EMA op rij.
+
+Knop: Actions > "Strategiefabriek (alle varianten)" > Run workflow. Lokaal:
+  python grid_backtest.py data_1m --timeframes 1h 4h 1d --split 2025-01-01 --out grid_results
+
+EERLIJK TESTEN: met zoveel varianten lijkt de beste bijna altijd goed door puur toeval.
+Daarom worden ze gerangschikt op de TRAININGSPERIODE (voor --split) en gecontroleerd op de TESTPERIODE
+(daarna, nooit gezien). Kijk vooral naar: hoeveel van de top-20 blijft positief in de test?
+Alleen wat in beide periodes werkt én logisch is, komt in aanmerking voor live papertrading.
+
+Uitvoer: grid_report.md (overzicht), grid_summary.csv (alle varianten met train/test-cijfers).
+Labregels: long-only, 1% risico, max 3 posities, 3% dagstop, 0,4% fee + 0,05% slippage per kant.
