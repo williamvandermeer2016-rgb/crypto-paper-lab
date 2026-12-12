@@ -1,25 +1,30 @@
 name: Strategiefabriek (alle varianten)
 
 # Handmatig: Actions > Strategiefabriek > Run workflow.
-# Test ~600 varianten per timeframe met een trainings- en testperiode. Uitslag bovenaan de run.
+# Test ~600 varianten per timeframe met een trainings- en testperiode, plus analyse per uur/weekdag/marktfase.
 on:
   workflow_dispatch:
     inputs:
+      markt:
+        description: 'Welke markt'
+        type: choice
+        options: [crypto, etf]
+        default: crypto
       start:
-        description: 'Eerste maand (JJJJ-MM)'
-        default: '2022-01'
+        description: 'Begin (crypto JJJJ-MM, etf JJJJ-MM-DD)'
+        default: '2021-01'
       end:
-        description: 'Laatste maand (JJJJ-MM)'
+        description: 'Laatste maand crypto (JJJJ-MM)'
         default: '2026-11'
       coins:
-        description: 'Munten'
-        default: 'BTC ETH SOL XRP LINK ADA DOGE AVAX DOT LTC'
+        description: 'Crypto-munten (bij markt=crypto)'
+        default: 'BTC ETH SOL XRP BNB ADA DOGE AVAX DOT LINK LTC TRX BCH XLM ATOM ETC FIL NEAR UNI AAVE ALGO HBAR ICP VET SAND MANA AXS EGLD XTZ THETA EOS MATIC GRT CHZ ENJ'
       timeframes:
-        description: 'Timeframes (1h 4h 1d)'
+        description: 'Timeframes (crypto: 1h 4h 1d; etf: altijd 1d)'
         default: '1h 4h 1d'
       split:
         description: 'Start testperiode (JJJJ-MM-DD); daarvoor = training'
-        default: '2025-01-01'
+        default: '2024-07-01'
 
 permissions:
   contents: read
@@ -27,7 +32,7 @@ permissions:
 jobs:
   grid:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,12 +40,27 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -q -r requirements.txt
-      - name: Koershistorie downloaden
-        run: python fetch_history.py --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data_1m
+      - name: Koershistorie downloaden (crypto, uurdata)
+        if: inputs.markt == 'crypto'
+        run: python fetch_history.py --interval 1h --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data
+      - name: Koershistorie downloaden (ETF's, dagdata)
+        if: inputs.markt == 'etf'
+        run: |
+          pip install -q yfinance
+          START="${{ inputs.start }}"; [ ${#START} -eq 7 ] && START="2005-01-01"
+          python fetch_etf.py --start "$START" --out data
       - name: Alle varianten testen
-        run: python grid_backtest.py data_1m --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --out grid_results
+        run: |
+          if [ "${{ inputs.markt }}" = "etf" ]; then
+            SPLIT="${{ inputs.split }}"; [ "$SPLIT" = "2024-07-01" ] && SPLIT="2018-01-01"
+            echo "SPLIT=$SPLIT" >> "$GITHUB_ENV"
+            python grid_backtest.py data --timeframes 1d --split "$SPLIT" --fee 0.001 --slip 0.0005 --out grid_results
+          else
+            echo "SPLIT=${{ inputs.split }}" >> "$GITHUB_ENV"
+            python grid_backtest.py data --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --out grid_results
+          fi
       - name: Wanneer werkt het wel en niet (uur, weekdag, trend, volatiliteit)
-        run: python regime_analysis.py grid_results/grid_trades.csv data_1m --split ${{ inputs.split }} --out grid_results
+        run: python regime_analysis.py grid_results/grid_trades.csv data --split "$SPLIT" --anchor ${{ inputs.markt == 'etf' && 'SPY' || 'BTC' }} --out grid_results
       - name: Samenvatting
         if: always()
         run: |
@@ -49,6 +69,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: grid_results
-          path: grid_results/
+          name: grid_results_${{ inputs.markt }}
+          path: |
+            grid_results/*.md
+            grid_results/grid_summary.csv
+            grid_results/regime_summary.csv
           retention-days: 30

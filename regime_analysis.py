@@ -15,13 +15,14 @@ omstandigheid alleen als 'robuust' als ze in de TRAINING én de TEST beter is da
 positief is, en genoeg trades heeft. Gebruik de uitkomst als idee voor een nieuwe strategie,
 die daarna zelf opnieuw getest moet worden.
 """
-import argparse, csv, math, statistics
+import argparse, bisect, csv, math, statistics
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from backtest_ft import load
 from tiktok_strategies import aggregate
+from grid_backtest import base_step
 
 NL = ZoneInfo('Europe/Amsterdam')
 DAGEN = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo']
@@ -38,38 +39,47 @@ def daily_features(bars):
     return out
 
 
-def run(trades_csv, folder, split, out):
+def run(trades_csv, folder, split, out, anchor='BTC'):
     split_ts = int(datetime.fromisoformat(split).replace(tzinfo=timezone.utc).timestamp())
-    daily = {p.stem.upper(): aggregate(load(p), 86400, 60) for p in sorted(Path(folder).glob('*.csv'))}
+    daily = {}
+    for p in sorted(Path(folder).glob('*.csv')):
+        a = load(p); daily[p.stem.upper()] = aggregate(a, 86400, base_step(a))
     feats = {c: daily_features(b) for c, b in daily.items()}
-    btc = feats['BTC']; days = sorted(btc)
+    btc = feats[anchor]; days = sorted(btc)
     vol_regime = {}
     for i, d in enumerate(days):                                   # hoog/laag t.o.v. mediaan vorig jaar
         hist = [btc[x][1] for x in days[max(0, i - 365):i]] or [btc[d][1]]
         vol_regime[d] = 'hoog' if btc[d][1] > statistics.median(hist) else 'laag'
 
     def feat(coin, ts, tf):
-        d = ts // 86400 * 86400 - 86400                            # laatst gesloten dag vóór instap
+        k = bisect.bisect_left(days, ts // 86400 * 86400); d = days[k - 1] if k else None   # laatst gesloten dag vóór instap
         f = {}
-        if d in btc: f['trend'] = 'BTC stijgend (>SMA200)' if btc[d][0] else 'BTC dalend (<SMA200)'; f['volatiliteit'] = 'volatiliteit ' + vol_regime[d]
-        if coin in feats and d in feats[coin]: f['munttrend'] = 'munt >SMA200' if feats[coin][d][0] else 'munt <SMA200'
+        if d in btc: f['trend'] = f'{anchor} stijgend (>SMA200)' if btc[d][0] else f'{anchor} dalend (<SMA200)'; f['volatiliteit'] = 'volatiliteit ' + vol_regime[d]
+        if coin in feats and d is not None and d in feats[coin]: f['munttrend'] = 'munt >SMA200' if feats[coin][d][0] else 'munt <SMA200'
         t = datetime.fromtimestamp(ts, NL); f['weekdag'] = DAGEN[t.weekday()]
         if tf in ('1h', '4h'): f['uur'] = f'{t.hour // 4 * 4:02d}-{t.hour // 4 * 4 + 4:02d}u'
         return f
 
     # agg[(tf, familie)][(kenmerk, waarde)][periode] = [som R, n]
-    agg = defaultdict(lambda: defaultdict(lambda: {'train': [0.0, 0], 'test': [0.0, 0]}))
-    total = defaultdict(lambda: {'train': [0.0, 0], 'test': [0.0, 0]})
-    glob = defaultdict(lambda: {'train': [0.0, 0], 'test': [0.0, 0]})
+    agg = defaultdict(lambda: defaultdict(lambda: {'train': [0.0, 0, 0.0], 'test': [0.0, 0, 0.0]}))
+    total = defaultdict(lambda: {'train': [0.0, 0, 0.0], 'test': [0.0, 0, 0.0]})
+    glob = defaultdict(lambda: {'train': [0.0, 0, 0.0], 'test': [0.0, 0, 0.0]})
     with open(trades_csv, encoding='utf-8') as f:
         for r in csv.DictReader(f):
             ts = int(r['opened']); R = float(r['R']); per = 'train' if ts < split_ts else 'test'; key = (r['timeframe'], r['familie'])
-            total[key][per][0] += R; total[key][per][1] += 1
+            total[key][per][0] += R; total[key][per][1] += 1; total[key][per][2] += R * R
             for k, v in feat(r['munt'], ts, r['timeframe']).items():
-                a = agg[key][(k, v)][per]; a[0] += R; a[1] += 1
-                g = glob[(r['timeframe'], k, v)][per]; g[0] += R; g[1] += 1
+                a = agg[key][(k, v)][per]; a[0] += R; a[1] += 1; a[2] += R * R
+                g = glob[(r['timeframe'], k, v)][per]; g[0] += R; g[1] += 1; g[2] += R * R
 
     avg = lambda x: x[0] / x[1] if x[1] else 0
+
+    def tval(x, overlap=4):
+        """t-waarde; n gedeeld door 4 omdat de 4 varianten per familie (2 stops x 2 filters) grotendeels dezelfde trades doen."""
+        n = x[1] / overlap
+        if x[1] < 2 or n < 2: return 0
+        m = x[0] / x[1]; var = max(x[2] / x[1] - m * m, 1e-12)
+        return m / (var ** .5 / n ** .5)
     L = ['# Wanneer werkt het wel en niet?', '', f'Training vóór {split}, test vanaf {split}. Gem. R per trade, met kosten.', '',
          '## Algemeen beeld (alle strategieën samen)', '', '| TF | Kenmerk | Waarde | Train gem. R (n) | Test gem. R (n) |', '|---|---|---|---|---|']
     for (tf, k, v), p in sorted(glob.items()):
@@ -79,11 +89,11 @@ def run(trades_csv, folder, split, out):
         base_tr, base_te = avg(total[key]['train']), avg(total[key]['test'])
         for (k, v), p in buckets.items():
             tr, te = avg(p['train']), avg(p['test'])
-            rows.append(dict(timeframe=key[0], familie=key[1], kenmerk=k, waarde=v, train_gemR=round(tr, 4), train_n=p['train'][1],
-                             test_gemR=round(te, 4), test_n=p['test'][1], familie_train=round(base_tr, 4), familie_test=round(base_te, 4)))
-            if p['train'][1] >= MIN_TRAIN and p['test'][1] >= MIN_TEST and tr > 0 and te > 0 and tr > base_tr and te > base_te:
+            rows.append(dict(timeframe=key[0], familie=key[1], kenmerk=k, waarde=v, train_gemR=round(tr, 4), train_n=p['train'][1], train_t=round(tval(p['train']), 2),
+                             test_gemR=round(te, 4), test_n=p['test'][1], test_t=round(tval(p['test']), 2), familie_train=round(base_tr, 4), familie_test=round(base_te, 4)))
+            if p['train'][1] >= MIN_TRAIN and p['test'][1] >= MIN_TEST and tval(p['train']) >= 2 and tval(p['test']) >= 2 and tr > base_tr and te > base_te:
                 rob.append((min(tr, te), key, k, v, tr, te, p, base_tr, base_te))
-    L += ['', f'## Robuuste combinaties (positief én beter dan de familie in training en test; ≥{MIN_TRAIN}/{MIN_TEST} trades)', '',
+    L += ['', f'## Robuuste combinaties (t ≥ 2 én beter dan de familie, in training én test; ≥{MIN_TRAIN}/{MIN_TEST} trades)', '',
           f'{len(rob)} van {len(rows)} combinaties voldoen.', '',
           '| TF | Familie | Alleen als… | Train gem. R (n) | Test gem. R (n) | Familie zonder filter (train/test) |', '|---|---|---|---|---|---|']
     for _, key, k, v, tr, te, p, btr, bte in sorted(rob, reverse=True)[:40]:
@@ -98,4 +108,5 @@ def run(trades_csv, folder, split, out):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('trades'); ap.add_argument('folder')
     ap.add_argument('--split', default='2025-01-01'); ap.add_argument('--out', default='grid_results')
-    a = ap.parse_args(); run(a.trades, a.folder, a.split, a.out)
+    ap.add_argument('--anchor', default='BTC', help='marktgraadmeter voor trend/volatiliteit (BTC of SPY)')
+    a = ap.parse_args(); run(a.trades, a.folder, a.split, a.out, a.anchor)

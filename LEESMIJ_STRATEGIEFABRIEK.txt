@@ -23,3 +23,18 @@ en de trend van de munt zelf. Gemeten op de laatst gesloten dag vóór de instap
 'Robuust' = positief én beter dan de familie gemiddeld, in training ÉN test, met genoeg trades.
 Uitvoer: regime_report.md en regime_summary.csv. Gebruik robuuste combinaties als idee voor een nieuwe
 strategie (bijv. "Donchian, alleen als BTC stijgt") en test die daarna opnieuw.
+
+MEER MARKTEN (dec 2026)
+Bij Run workflow kies je markt = crypto of etf.
+- crypto: standaard 35 munten, uurdata vanaf 2021 (fetch_history.py --interval 1h), timeframes 1h/4h/1d,
+  test vanaf 2024-07-01. Munten die later zijn begonnen doen mee vanaf hun eerste maand.
+  Let op: alleen munten die nu nog bestaan (survivorship bias) en crypto bewegen sterk samen.
+- etf: 29 ETF's (aandelen VS/Europa/Japan/opkomende markten/sectoren, staats- en bedrijfsobligaties,
+  goud, zilver, olie, grondstoffen) via fetch_etf.py, dagdata vanaf 2005, test vanaf 2018-01-01,
+  kosten 0,1% + 0,05% per kant. Alleen backtest; de bot handelt live alleen crypto.
+
+STRENGERE TOETS TEGEN TOEVAL
+Een variant/combinatie telt pas als 'overtuigend' bij t-waarde >= 2 in de training ÉN in de test
+(t = gemiddelde R gedeeld door de standaardfout; >= 2 betekent ongeveer 95% zeker geen toeval).
+Controle op willekeurige nepdata: zonder deze toets kwamen er 272 'robuuste' combinaties door, met de
+toets 0. "Positief in de test" alleen zegt dus weinig; kijk naar de t-waarden.

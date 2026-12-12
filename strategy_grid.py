@@ -267,10 +267,12 @@ def variants():
 def signals(I, v, warmup=210):
     """Geeft ({i: stop}, set(exit-indices)) voor variant v op indicatorset I."""
     entry, exit_ = v['maker'](I); atr = I.atr(14); e200 = I.ema(200) if v['filt'] else None
-    ent = {}; ex = set()
+    ent = {}; ex = set(); prev = False
     for i in range(max(warmup, 2), I.n - 1):
         try:
-            if exit_(i): ex.add(i)
+            cur = bool(exit_(i))
+            if cur and not prev: ex.add(i)          # alleen het moment waarop het verkoopsignaal aangaat (scheelt geheugen)
+            prev = cur
             if entry(i) and atr[i] and (not e200 or I.c[i] > e200[i]):
                 s = I.c[i] - v['k'] * atr[i]
                 if s > 0: ent[i] = s
