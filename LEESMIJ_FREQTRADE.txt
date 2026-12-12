@@ -37,3 +37,14 @@ Per strategie en timeframe twee scenario's: 'met kosten' (0,4% fee + 0,05% slipp
 'zonder kosten'. Is een strategie zelfs zonder kosten negatief, dan heeft hij geen voordeel.
 Uitvoer: ft_report.md (tabel), ft_summary.csv, ft_trades.csv (elke trade met R-waarde, voor risico-analyse).
 Kolom Kelly = theoretisch optimaal risico per trade; in de praktijk hooguit 1/4 tot 1/2 daarvan.
+
+TRENDVOLGERS OP HOGERE TIMEFRAMES (trend_strategies.py, dec 2026)
+Zelfde knop (Backtest FT timeframes); kies bij "Welke strategieën": alles, ft of trend.
+- RevXL Dagtrend (1d, github.com/johnmives/revxl-trend-bot): koop als dagslot > EMA50, EMA20 > EMA50
+  en slot > SMA20; verkoop bij slot onder EMA20 of slot 15% onder instap.
+- Supertrend 4h + EMA50 dag (idee: github.com/byttrade-org/free-crypto-trading-bot): Supertrend(10,3)
+  draait omhoog op 4h en dagslot > EMA50; stop 2x ATR, doel 10x ATR, trailing 5x ATR. Alleen long.
+- Turtle Donchian Dag: slot boven hoogste high van 20 dagen; stop 2x ATR(20); uit bij slot onder
+  laagste low van 10 dagen.
+Zelfde risicoregels (1% risico, max 3 posities, 3% dagstop). Daggrafieken hebben 150 dagen opwarming
+nodig: neem minstens 2 jaar data. Open posities aan het eind tellen mee tegen de slotkoers.
