@@ -38,3 +38,12 @@ Een variant/combinatie telt pas als 'overtuigend' bij t-waarde >= 2 in de traini
 (t = gemiddelde R gedeeld door de standaardfout; >= 2 betekent ongeveer 95% zeker geen toeval).
 Controle op willekeurige nepdata: zonder deze toets kwamen er 272 'robuuste' combinaties door, met de
 toets 0. "Positief in de test" alleen zegt dus weinig; kijk naar de t-waarden.
+
+ETF-PAPERTRADER (etf_live.py, live sinds 12 dec 2026, alleen nepgeld)
+Twee bots in de normale scan: 'ETF SMA50/200 + S&P-filter' en 'ETF EMA50/100' (de overtuigendste
+uitkomsten van de strategiefabriek op ETF's). 29 ETF's, dagkoersen via yfinance, één keer per handelsdag
+na de slot in New York. 1% risico, max 3 posities, 3% dagstop, 0,1% fee + 0,05% slippage.
+Posities heten ETF-SPY, ETF-TLT enz.; bedragen zijn virtuele USD.
+
+KOSTEN INSTELLEN
+Bij Run workflow (markt=crypto) kun je 'fee' aanpassen: 0.004 = marktorder Kraken, 0.0025 = limietorder.

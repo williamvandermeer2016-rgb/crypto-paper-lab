@@ -25,6 +25,9 @@ on:
       split:
         description: 'Start testperiode (JJJJ-MM-DD); daarvoor = training'
         default: '2024-07-01'
+      fee:
+        description: 'Fee per kant crypto (0.004 = marktorder Kraken, 0.0025 = limietorder)'
+        default: '0.004'
 
 permissions:
   contents: read
@@ -57,7 +60,7 @@ jobs:
             python grid_backtest.py data --timeframes 1d --split "$SPLIT" --fee 0.001 --slip 0.0005 --out grid_results
           else
             echo "SPLIT=${{ inputs.split }}" >> "$GITHUB_ENV"
-            python grid_backtest.py data --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --out grid_results
+            python grid_backtest.py data --timeframes ${{ inputs.timeframes }} --split ${{ inputs.split }} --fee ${{ inputs.fee }} --out grid_results
           fi
       - name: Wanneer werkt het wel en niet (uur, weekdag, trend, volatiliteit)
         run: python regime_analysis.py grid_results/grid_trades.csv data --split "$SPLIT" --anchor ${{ inputs.markt == 'etf' && 'SPY' || 'BTC' }} --out grid_results
