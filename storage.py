@@ -2,7 +2,7 @@
 
 Bewaarbeleid (draait maximaal 1x per uur):
 - trades, accounts, positions, state: altijd volledig bewaard
-- research_signals: afwijzingen (no_signal e.d.) 48 uur, overige signalen 30 dagen;
+- research_signals: afwijzingen (no_signal e.d.) 48 uur, overige signalen en levenstekens ('checked') 30 dagen;
   alles wat verwijderd wordt, wordt eerst als dagtelling opgeslagen in research_signal_daily
 - research_market: 48 uur
 - research_equity: alles van de laatste 7 dagen, daarna 1 meting per bot per uur;
@@ -11,7 +11,7 @@ Bewaarbeleid (draait maximaal 1x per uur):
 """
 import time
 
-KEEP_ALWAYS = {'buy'}                     # echte instapsignalen: 30 dagen
+KEEP_ALWAYS = {'buy', 'checked'}          # echte instapsignalen en levenstekens: 30 dagen
 SIGNAL_DAYS, REJECT_HOURS, MARKET_HOURS, EQUITY_DAYS = 30, 48, 48, 7
 
 

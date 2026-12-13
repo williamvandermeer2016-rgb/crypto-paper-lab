@@ -122,7 +122,8 @@ def setup(name,rows,ts):
 def cycle(db,data,ts,names,execution_prices=None):
     import bot
     for name in names:
-        step=60 if name in FAST else 300
+        strat=bot.base_name(name); F=bot.fee_for(name)   # lage-kosten-variant: zelfde strategie, eigen fee
+        step=60 if strat in FAST else 300
         key='last_'+name; row=db.execute('SELECT value FROM state WHERE key=?',(key,)).fetchone(); last=int(row[0]) if row else 0
         if ts<=last:continue
         d={c:closed(a,ts,step) for c,a in data.items()}
@@ -137,7 +138,7 @@ def cycle(db,data,ts,names,execution_prices=None):
                     if t<opened or t+step<=last:continue
                     if lo<=stop:bot.sell(db,name,c,q,cost,min(o,stop),t+step,'stop');break
                     if hi>=target:bot.sell(db,name,c,q,cost,target,t+step,'target');break
-                    if name=='Quant NY EMA12':
+                    if strat=='Quant NY EMA12':
                         history=[x[4] for x in d[c] if x[0]<=t]
                         if len(history)>=12:
                             stop=max(stop,min(cl,bot.ema(history,12)))
@@ -145,14 +146,14 @@ def cycle(db,data,ts,names,execution_prices=None):
             eq=bot.equity(db,name,prices); day=datetime.fromtimestamp(ts,NY).date().isoformat(); cash,old,base=db.execute('SELECT cash,day,day_equity FROM accounts WHERE bot=?',(name,)).fetchone()
             if old!=day:base=eq;db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,name))
             for c,a in d.items():
-                s=setup(name,a,ts); status='no_signal'; details={}
+                s=setup(strat,a,ts); status='no_signal'; details={}
                 if eq<=base*.97:status='daily_limit'
                 elif db.execute('SELECT COUNT(*) FROM positions WHERE bot=?',(name,)).fetchone()[0]>=3:status='position_limit'
                 elif db.execute('SELECT 1 FROM positions WHERE bot=? AND coin=?',(name,c)).fetchone():status='already_held'
                 elif s:
-                    stop,target=s;p=execution_prices[c] if execution_prices is not None else a[-1][4];unit=p*(1+bot.SLIP)*(1+bot.FEE); risk=unit-stop*(1-bot.SLIP)*(1-bot.FEE);multiple=1 if name=='Erick Range Break' else 2;target=target or (unit+multiple*risk)/((1-bot.SLIP)*(1-bot.FEE));details=dict(stop=stop,target=target,price=p)
+                    stop,target=s;p=execution_prices[c] if execution_prices is not None else a[-1][4];unit=p*(1+bot.SLIP)*(1+F); risk=unit-stop*(1-bot.SLIP)*(1-F);multiple=1 if strat=='Erick Range Break' else 2;target=target or (unit+multiple*risk)/((1-bot.SLIP)*(1-F));details=dict(stop=stop,target=target,price=p)
                     if not 0<stop<p<target or risk<=0:status='invalid_fill'
-                    elif target*(1-bot.SLIP)*(1-bot.FEE)-unit<multiple*risk-1e-8:status='reward_too_low'
+                    elif target*(1-bot.SLIP)*(1-F)-unit<multiple*risk-1e-8:status='reward_too_low'
                     else:
                         cash=db.execute('SELECT cash FROM accounts WHERE bot=?',(name,)).fetchone()[0];budget=min(cash,eq*.01/risk*unit);status='buy' if budget>=10 else 'budget_too_low'
                         if budget>=10:bot.buy(db,name,c,p,budget,stop,target,ts)

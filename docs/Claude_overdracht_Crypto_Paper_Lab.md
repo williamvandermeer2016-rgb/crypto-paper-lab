@@ -210,3 +210,15 @@ P0: diagnose/herstel database, backup, opslagarchitectuur, duurzame retentie, du
 ## 10. Werkafspraken voor wisselen tussen ChatGPT en Claude
 
 Gebruik dit Markdown-bestand als levende overdracht. Werk na elke wijziging bij: datum, laatste live commit, bestandspakket, strategiecatalogus/status, relevante logregels, backuplocatie/tijdstip, testresultaten (synthetisch vs echte markt), openstaande problemen, volgende actie. Upload laatste GitHub ZIP als werkelijke broncode afwijkt van meegeleverd pakket. Vraag William niet opnieuw om reeds bekende service-IDs. Laat nooit een oude ZIP over een nieuwere live versie deployen zonder diff. Houd secrets buiten overdracht. Bij nieuwe code: volledige zip, tests, diff/changed files, rollbackplan en concrete GitHub/Render instructies. Controleer of downloadlinks werken. Geen achtergrondwerk beloven zonder beschikbare functionaliteit. William wil kunnen wisselen zodra gebruikslimiet bereikt is; de overdracht moet onafhankelijk van chatgeschiedenis bruikbaar zijn.
+
+## 11. Wijziging 13 dec 2026 (branch `verbeteringen-kosten-en-rapport`)
+
+Diagnose (database-backup 13-12 04:26 UTC): de 10 strategieën zonder trades zijn niet kapot. Grid, MeanReversion, Pat EMA100, Pat Extreme SR en SLC Structure vinden soms een setup, maar het koersdoel ligt vaak maar 0,1–0,6% boven de instap; bij 0,4% fee + 0,05% slippage per kant wordt dat terecht afgekeurd (`reward_too_low`). ORB handelt alleen rond NY-open; Turtle/RevXL en de ETF-bots wachten op zeldzame dag-signalen.
+
+Wat is toegevoegd:
+- **Lage-kosten-varianten**: elke legacy-bot en elke live TikTok-bot heeft een kopie met naam `<bot> 0,1%` (0,1% fee per kant, zelfde slippage, zelfde signalen). Originelen ongewijzigd. Varianten starten op de dag van deploy met €1.000, dus vergelijk ze met de verandering van het origineel vanaf die dag. Code: `bot.LOW_FEE`, `bot.base_name()`, `bot.fee_for()`.
+- **Reden-kolom** in het rapport (Telegram/daily_report): meest voorkomende status per bot (laatste 4 uur; dag/ETF-bots: hun eigen ritme), plus `LET OP: geen scan sinds X u` als een bot te lang niets logt (2 u; dagtrend 30 u; ETF 4 dagen).
+- **Levensteken** `checked` (coin `*`) voor ETF- en dagtrend-bots bij elke verwerkte dagcandle; bewaard 30 dagen (`storage.KEEP_ALWAYS`).
+- Test: `test_low_fee.py`. Alle tests slagen.
+
+Nog niet gedaan (bewust): MultiFactor-afkoeling na verlies; geen strategie-instellingen aangepast.

@@ -8,7 +8,16 @@ import json, time, sqlite3, urllib.request, urllib.parse, argparse, math, random
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parent
-COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; BOTS=LEGACY_BOTS+[orb.NAME]+[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]+trend_live.NAMES+etf_live.NAMES; FEE=.004; SLIP=.0005
+COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanReversion','Grid','MultiFactor','Momentum']; FEE=.004; SLIP=.0005
+# Lage-kosten-varianten (dec 2026): exact dezelfde strategie, maar met 0,1% fee per kant in plaats van 0,4%.
+# De originele bots blijven ongewijzigd; zo zie je per strategie of de kosten het probleem zijn of de strategie zelf.
+LOW_FEE=.001; LF=' 0,1%'
+TIK_LIVE=[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]
+LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE]
+LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY
+BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK
+def base_name(b): return b[:-len(LF)] if b.endswith(LF) else b
+def fee_for(b): return LOW_FEE if b.endswith(LF) else FEE
 
 def ema(a,n):
     v=a[0]
@@ -129,24 +138,25 @@ def equity(db,b,prices):
     return db.execute('SELECT cash FROM accounts WHERE bot=?',(b,)).fetchone()[0]+sum(q*prices.get(c,e) for c,q,e in db.execute('SELECT coin,qty,entry FROM positions WHERE bot=?',(b,)))
 
 def buy(db,b,c,price,budget,stop,target,ts):
-    fill=price*(1+SLIP); q=budget/(fill*(1+FEE)); fee=q*fill*FEE
+    F=fee_for(b); fill=price*(1+SLIP); q=budget/(fill*(1+F)); fee=q*fill*F
     db.execute('UPDATE accounts SET cash=cash-? WHERE bot=?',(budget,b)); db.execute('INSERT INTO positions VALUES(?,?,?,?,?,?,?,?)',(b,c,q,fill,budget,stop,target,ts)); db.execute('INSERT INTO trades(bot,coin,side,ts,price,qty,fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?)',(b,c,'BUY',ts,fill,q,fee,None,'signal'))
 
 def sell(db,b,c,q,cost,price,ts,reason):
-    fill=price*(1-SLIP); fee=q*fill*FEE; proceeds=q*fill-fee
+    fill=price*(1-SLIP); fee=q*fill*fee_for(b); proceeds=q*fill-fee
     db.execute('UPDATE accounts SET cash=cash+? WHERE bot=?',(proceeds,b)); db.execute('DELETE FROM positions WHERE bot=? AND coin=?',(b,c)); db.execute('INSERT INTO trades(bot,coin,side,ts,price,qty,fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?)',(b,c,'SELL',ts,fill,q,fee,proceeds-cost,reason))
 
 def cycle(db,data,ts,execution_prices=None):
+    LEGACY_ALL=[b for b in globals()['LEGACY_ALL'] if b in BOTS]   # backtests zetten BOTS soms zelf korter
     data={c:([r for r in a if r[0]+900<=ts],[r for r in h if r[0]+3600<=ts]) for c,(a,h) in data.items()}; prices={c:a[-1][4] for c,(a,h) in data.items()}; day=datetime.fromtimestamp(ts,timezone.utc).date().isoformat()
     if not set(['BTC','ETH','SOL']).issubset(data): raise ValueError('Benchmarkdata ontbreekt; geen scan')
-    held={c for b,c in db.execute('SELECT bot,coin FROM positions') if b in LEGACY_BOTS}
+    held={c for b,c in db.execute('SELECT bot,coin FROM positions') if b in LEGACY_ALL}
     if not held.issubset(data): raise ValueError('Koersdata bestaande positie ontbreekt; geen scan')
     if any(len(a)<210 or len(h)<210 or ts-(a[-1][0]+900)>1800 for a,h in data.values()): raise ValueError('Onvoldoende of verouderde candles')
     last=db.execute("SELECT value FROM state WHERE key='last'").fetchone(); last=int(last[0]) if last else 0
     if last and ts<=last: return
     if last and any(data[c][0][0][0]>last for c in held): raise ValueError('Datagat: handmatige controle nodig')
     with db:
-        for b,c,q,e,cost,stop,target,opened in [r for r in db.execute('SELECT * FROM positions') if r[0] in LEGACY_BOTS]:
+        for b,c,q,e,cost,stop,target,opened in [r for r in db.execute('SELECT * FROM positions') if r[0] in LEGACY_ALL]:
             for t,o,hi,lo,cl,v in data[c][0]:
                 if t<opened or t+900<=last: continue
                 if lo<=stop: sell(db,b,c,q,cost,min(o,stop),t+900,'stop (conservatief bij dubbele hit)'); break
@@ -157,8 +167,8 @@ def cycle(db,data,ts,execution_prices=None):
         btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1
         snapshots={c:metrics(a,h,br) for c,(a,h) in data.items()}
         for c,m in snapshots.items(): db.execute('INSERT OR REPLACE INTO research_market VALUES(?,?,?)',(ts,c,json.dumps(m)))
-        for b in LEGACY_BOTS:
-            eq=equity(db,b,prices); cash,old_day,base=db.execute('SELECT cash,day,day_equity FROM accounts WHERE bot=?',(b,)).fetchone()
+        for b in LEGACY_ALL:
+            F=fee_for(b); eq=equity(db,b,prices); cash,old_day,base=db.execute('SELECT cash,day,day_equity FROM accounts WHERE bot=?',(b,)).fetchone()
             if old_day!=day: base=eq; db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,b))
             if eq<=base*.97:
                 for c in data: log_signal(db,ts,b,c,'daily_limit',snapshots[c])
@@ -168,26 +178,53 @@ def cycle(db,data,ts,execution_prices=None):
                     log_signal(db,ts,b,c,'position_limit',snapshots[c]); continue
                 if db.execute('SELECT 1 FROM positions WHERE bot=? AND coin=?',(b,c)).fetchone():
                     log_signal(db,ts,b,c,'already_held',snapshots[c]); continue
-                s=signal(b,a,h,br if c!='BTC' else 0)
+                s=signal(base_name(b),a,h,br if c!='BTC' else 0)
                 if not s: log_signal(db,ts,b,c,"no_signal",snapshots[c]); continue
                 stop,target=s; p=(execution_prices or prices)[c];
                 if not 0<stop<p: log_signal(db,ts,b,c,"gap_invalid_stop",snapshots[c]); continue
-                unit=p*(1+SLIP)*(1+FEE); risk=unit-stop*(1-SLIP)*(1-FEE)
+                unit=p*(1+SLIP)*(1+F); risk=unit-stop*(1-SLIP)*(1-F)
                 if risk<=0: log_signal(db,ts,b,c,"invalid_risk",snapshots[c]); continue
-                target=target or (unit+2*risk)/((1-SLIP)*(1-FEE))
-                if target*(1-SLIP)*(1-FEE)-unit<2*risk-1e-8: log_signal(db,ts,b,c,"reward_too_low",dict(snapshots[c],stop=stop,target=target)); continue
+                target=target or (unit+2*risk)/((1-SLIP)*(1-F))
+                if target*(1-SLIP)*(1-F)-unit<2*risk-1e-8: log_signal(db,ts,b,c,"reward_too_low",dict(snapshots[c],stop=stop,target=target)); continue
                 cash=db.execute('SELECT cash FROM accounts WHERE bot=?',(b,)).fetchone()[0]; budget=min(cash,eq*.01/risk*unit)
                 log_signal(db,ts,b,c,'buy' if budget>=10 else 'budget_too_low',dict(snapshots[c],stop=stop,target=target,budget=budget,risk_eur=budget/unit*risk))
                 if budget>=10: buy(db,b,c,p,budget,stop,target,ts)
-        for b in LEGACY_BOTS+['Benchmark']:
+        for b in LEGACY_ALL+['Benchmark']:
             eq=equity(db,b,prices); db.execute('UPDATE accounts SET peak=MAX(peak,?) WHERE bot=?',(eq,b)); peak=db.execute('SELECT peak FROM accounts WHERE bot=?',(b,)).fetchone()[0]; db.execute('INSERT OR REPLACE INTO research_equity VALUES(?,?,?,?)',(ts,b,eq,1-eq/peak if peak else 0))
         old_prices=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices={**(json.loads(old_prices[0]) if old_prices else {}),**prices}
         db.execute("INSERT OR REPLACE INTO state VALUES('last',?)",(str(ts),)); db.execute("INSERT OR REPLACE INTO state VALUES('prices',?)",(json.dumps(prices),))
 
+REASONS={'no_signal':'geen signaal','reward_too_low':'winst < kosten','invalid_fill':'stop ongeldig','gap_invalid_stop':'stop ongeldig',
+    'invalid_stop':'stop ongeldig','invalid_risk':'stop ongeldig','daily_limit':'daglimiet 3%','position_limit':'max 3 posities',
+    'budget_too_low':'budget te klein','too_small':'budget te klein','spy_filter':'S&P-filter','outside_session':'buiten sessie',
+    'buy':'gekocht','entered':'gekocht','checked':'gecontroleerd'}
+QUIET={'no_signal','already_held','checked'}          # komen altijd voor; alleen tonen als er niets anders is
+def max_silence(b):
+    """Hoe lang een bot zonder logregel mag zijn voordat het rapport alarm slaat (seconden)."""
+    if b in etf_live.NAMES: return 4*86400            # beurs: weekend + feestdag
+    if b in trend_live.NAMES: return 30*3600          # 1x per dag
+    return 2*3600
+
+def reason(db,b,now=None):
+    """Korte uitleg wat een bot de laatste 4 uur deed; waarschuwt als hij niet meer scant."""
+    now=int(now or time.time())
+    last=db.execute('SELECT MAX(ts) FROM research_signals WHERE bot=?',(b,)).fetchone()[0]
+    if last is None: return 'nog geen scan'
+    if now-last>max_silence(b): return f'LET OP: geen scan sinds {(now-last)//3600} u'
+    since=last-(max_silence(b) if b in trend_live.NAMES+etf_live.NAMES else 4*3600)   # venster vanaf de laatste scan
+    rows=db.execute('SELECT status,COUNT(*) FROM research_signals WHERE bot=? AND ts>=? GROUP BY status ORDER BY 2 DESC',(b,since)).fetchall()
+    loud=[(st,n) for st,n in rows if st not in QUIET]
+    st,n=(loud or rows or [('no_signal',0)])[0]
+    label=REASONS.get(st,'wacht op setup' if b=='TradeWithPat ORB' else st)
+    return f'{label} ({n}x)' if loud else label
+
 def report(db):
-    row=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices=json.loads(row[0]) if row else {}; print('\nBot                 Waarde EUR   Rendement    Gesloten   Netto P/L')
+    row=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices=json.loads(row[0]) if row else {}; print('\nBot                 Waarde EUR   Rendement    Gesloten   Netto P/L   Laatste 4 uur')
+    now=db.execute('SELECT MAX(ts) FROM research_signals').fetchone()[0] or int(time.time())   # 'nu' = laatste scan (werkt ook in backtests)
     for b in sorted(BOTS+['Benchmark'],key=lambda b:equity(db,b,prices),reverse=True):
-        e=equity(db,b,prices); n,p=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0) FROM trades WHERE bot=? AND side='SELL'",(b,)).fetchone(); print(f'{b:18} {e:10.2f} {e/10-100:10.2f}% {n:10} {p:10.2f}')
+        e=equity(db,b,prices); n,p=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0) FROM trades WHERE bot=? AND side='SELL'",(b,)).fetchone()
+        why='' if b=='Benchmark' else reason(db,b,now)
+        print(f'{b:18} {e:10.2f} {e/10-100:10.2f}% {n:10} {p:10.2f}   {why}')
 
 def export_research(db,folder):
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
