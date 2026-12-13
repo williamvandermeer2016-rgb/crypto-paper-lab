@@ -1,0 +1,32 @@
+CRYPTO PAPER LAB — BATCH 4 (11 december 2026, Claude)
+Alleen backtest (BACKTEST_ONLY). Live scan verandert niet. Long-only, papiergeld.
+
+NIEUW (batch4_strategies.py)
+1. Percoco CHoCH FVG (1m) — bron: Craig Percoco 'scalping in 5 stappen'
+   15m bullish FVG waar prijs de laatste 30 min in tikt -> 1m sweep-low + change of character
+   -> 1m bullish FVG in discount (<=50% van de poot) -> instap als prijs het midden (CE) raakt en erboven sluit.
+   Stop: onder sweep-low. Doel: vaste 1:4 (bron). Tijd: 03:00-12:00 New York.
+2. TJR NY Open (1m) — bron: TJR 'updated strategy'
+   = bestaande TJR Liquidity, maar alleen 9:30-11:00 New York en doel = eerstvolgende uur/15m-high (>= ~2,2R), anders 2R.
+3. RSI Bullish Divergence (5m) — bron: '22 strategieën', hoofdstuk divergentie
+   Twee pivot-lows: prijs lagere low, RSI(14) hogere low (eerste < 35) -> close boven high van de tweede low.
+   Stop onder de tweede low; doel high tussen de lows (>= ~2,2R), anders 2R.
+
+EIGEN AANNAMES: ATR-buffers op stops, vensters (30-45 candles), sessietijden New York, alleen long.
+
+NIET TOEGEVOEGD
+- TJR ES/NQ-correlatiefilter: vergelijkt twee markten tegelijk (zelfde beperking als SMT).
+- '22 strategieën': de meeste staan er al in (fib, FVG, order block, BOS/CHoCH, double bottom, hammer, VWAP, S/R);
+  maanfasen, Gann, Elliott, harmonischen, Renko, Heikin Ashi: geen toetsbare regels of geen onderbouwing.
+- github.com/myhhub/stock: screeners voor Chinese aandelen op dagcandles (limit-up 9,5%, 60/250-daagse MA's,
+  fundamentals). Past niet op de 5m-crypto-engine.
+
+BACKTEST sep-nov 2026 (Binance 1m; markt -26%): results/backtest_batch4_sep_nov_2026.csv
+RSI Bullish Divergence -34% (54 trades) · TJR NY Open -39% (113) · Percoco 0 trades
+(alle Percoco-signalen afgewezen: stop te dichtbij, zodat 1:4 na 0,9% kosten geen 2R netto haalt).
+
+TESTEN
+py -3 -m unittest test_batch4 test_batch3 test_extra test_tiktok test_orb -v
+
+INSTALLATIE (GitHub-webupload, samen met batch 3)
+https://github.com/williamvandermeer2016-rgb/crypto-paper-lab/upload/main

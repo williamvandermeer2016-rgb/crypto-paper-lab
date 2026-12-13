@@ -1,0 +1,48 @@
+CRYPTO PAPER LAB – BATCH 3 (11 december 2026, Claude) – uitsluitend virtueel
+
+WAT IS ER NIEUW
+11 nieuwe strategieën in batch3_strategies.py, allemaal ALLEEN BACKTEST (niet live), long-only, 5m-candles.
+Registratie via tiktok_strategies.py (NAMES en BACKTEST_ONLY). Bestaande bots, saldi en database ongewijzigd.
+Totaal nu 30 strategieën + benchmark (6 legacy + ORB + 23 TikTok/video-modellen).
+
+| Naam                     | Bron                                   | Kern (long-only benadering)                                                     |
+|--------------------------|----------------------------------------|---------------------------------------------------------------------------------|
+| QB VWAP Bounce           | video 24 (QuantBuilder tierlist, B)    | NY-sessie-VWAP, sessie boven VWAP, terugtest VWAP + bullish close, 2R            |
+| ICT Judas Swing          | video 24 (B)                           | sweep onder Aziatische range (20–24 NY) tussen 02–05 NY, close terug boven       |
+|                          |                                        | max(range-low, midnight open); stop onder sweep; doel range-high of 2R           |
+| ICT Silver Bullet        | video 24 (A)                           | 10–11 NY: sweep low vorig uur, bullish FVG daarna, terugtest FVG; doel sessie-high|
+| Double Bottom            | video 24 (Double Top, C) gespiegeld    | 2 gelijke pivot-lows (≤0,3 ATR), close boven neklijn; doel measured move          |
+| Order Block Retest       | video 24 (F)                           | laatste bearish candle vóór impuls met BOS (≥2 ATR), terugkeer naar OB           |
+| Hammer Reversal          | video 26 (hanging man) gespiegeld      | daling ≥2 ATR, hamer (onderwick ≥2× body), volgende close boven hamer-high        |
+| Pat Support Range Retest | video 27 (TradeWithPat)                | 15m-candle op extreme steun = range; 5m-breakout boven range-high + retest       |
+| Daily Open Sweep FVG     | YouTube 'top 3 strategies' #2          | gisteren groen; vandaag sweep onder dagopen (UTC), 30m body-BOS, FVG-terugtest   |
+| Fib Golden Zone FVG      | YouTube 'top 3 strategies' #3          | impuls, zone 0,618–0,79 met bullish FVG erin, stop onder zone, doel impuls-high  |
+| Daily Pivot Bounce       | DEGIRO-artikel (daily pivot)           | klassieke pivots van gisteren (UTC); afwijzing van S1 of P; doel P/R1/R2         |
+| Pat ORB FVG Fib          | video 28 (TradeWithPat)                | 9:30-range (15m), breakout, FVG in breakoutpoot, terugval ≤50% (discount)        |
+
+EIGEN AANNAMES (niet uit de bron)
+- Doel: structureel doel uit de bron als dat ≥ ~2,2R oplevert, anders 2R netto (engine-standaard).
+- ATR-buffers (0,1–0,3 ATR) op stops; vensters (bv. 30 min wachten na 9:30 bij VWAP, laatste 30–40 candles).
+- Sessietijden in America/New_York; dagcandle = UTC-dag (zoals TradingView bij crypto).
+- Shortvoorbeelden gespiegeld (Double Top → Double Bottom, Hanging man → Hammer).
+- Entry altijd op de slotkoers van de signaalcandle (backtest: volgende open), geen limietorders.
+
+NIET TOEGEVOEGD (overlap of geen strategie)
+- video 22 = TradeWithPat ORB (bestaat al, nr 7) · video 25 = Virgin Trading 97,63% (bestaat al, nr 19)
+- video 29 = QuantBuilder NY EMA12 (bestaat al, nr 17; regels kloppen met de video)
+- SMT Divergence (video 24, C): vergelijkt twee munten tegelijk; past niet in de huidige per-munt-engine → later
+- Presidential cycle (YouTube): meerjarige beleggingsregel, geen daytrading → niet in de bot
+- DV Institute tierlist, Tradewinst, Admirals, Beleggingsinstituut, Trade4Green, Trade & Connect:
+  algemene uitleg/risicoregels; Tradewinst-voorbeeld (S/R-flip + FVG) overlapt met TJR S/R flip / SLC / ORB flip zone.
+  DEGIRO 'fading' = MeanReversion-overlap, 'trend volgen met trailing stop' = Trend/Quant-overlap.
+
+TESTEN
+py -3 -m unittest test_batch3 test_extra test_tiktok test_orb -v
+py -3 backtest_tiktok.py data_1m --out backtest_results     (alle 30 strategieën, duurt langer)
+
+INSTALLATIE (GitHub-webupload)
+Upload naar https://github.com/williamvandermeer2016-rgb/crypto-paper-lab/upload/main :
+batch3_strategies.py, batch4_strategies.py, tiktok_strategies.py, test_batch3.py, test_batch4.py, test_extra.py,
+LEESMIJ_BATCH3.txt, LEESMIJ_BATCH4.txt, results/backtest_batch4_sep_nov_2026.csv,
+docs/Claude_overdracht_Crypto_Paper_Lab.md, results/backtest_batch3_sep_nov_2026.csv.
+De live scan (GitHub Actions) verandert niet: de nieuwe modellen staan in BACKTEST_ONLY.
