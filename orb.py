@@ -121,7 +121,7 @@ def cycle(db,data,ts,execution_prices=None):
 def live_scan(db,ts):
     import bot
     import tiktok_strategies as tik
-    names=[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]
+    names=bot.TIK_LIVE+bot.LOW_FEE_TIK
     _,end,cutoff,_=session(ts)
     held=[r[0] for r in db.execute('SELECT DISTINCT coin FROM positions')]
     coins,bot.PAIR_MAP=bot.universe(bot.public('AssetPairs'),bot.public('Ticker'),held)

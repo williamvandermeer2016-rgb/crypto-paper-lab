@@ -100,12 +100,14 @@ def live_scan(db, ts, data=None):
             day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
             old, base = db.execute('SELECT day,day_equity FROM accounts WHERE bot=?', (name,)).fetchone()
             if old != day: base = eq; db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?', (day, base, name))
+            signals = 0
             for s, I in inds.items():
                 if data[s][-1][0] != last_bar: continue
                 entry, _ = v['maker'](I); n = I.n - 1; status = 'no_signal'; details = {}
                 try: sig = entry(n) and I.atr(14)[n]
                 except (TypeError, IndexError): sig = False
                 if not sig: continue
+                signals += 1
                 stop = I.c[n] - v['k'] * I.atr(14)[n]; c = PFX + s
                 if cfg['spy_filter'] and not spy_up: status = 'spy_filter'
                 elif eq <= base * .97: status = 'daily_limit'
@@ -119,6 +121,8 @@ def live_scan(db, ts, data=None):
                     if budget < 10: status = 'too_small'
                     else: _buy(db, name, c, p, budget, stop, ts); status = 'entered'; details = dict(price=p, stop=round(stop, 4), budget=round(budget, 2))
                 bot.log_signal(db, ts, name, c, status, details)
+            # levensteken: deze strategie heeft de nieuwe slotkoersen bekeken (ook als er geen signaal was)
+            bot.log_signal(db, ts, name, '*', 'checked', dict(etfs=len(inds), signals=signals, spy_up=spy_up, bar=last_bar))
             db.execute('INSERT OR REPLACE INTO state VALUES(?,?)', (key, str(last_bar)))
         old = db.execute("SELECT value FROM state WHERE key='prices'").fetchone()
         merged = {**(json.loads(old[0]) if old else {}), **prices}

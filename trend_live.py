@@ -75,4 +75,5 @@ def live_scan(db, ts, data=None):
                             bot.buy(db, name, c, p, budget, stop, None, ts); status = 'entered'
                             details = dict(price=p, stop=stop, budget=round(budget, 2))
                 bot.log_signal(db, ts, name, c, status, details)
+            bot.log_signal(db, ts, name, '*', 'checked', dict(coins=len(data), day=last_day))   # levensteken
             db.execute('INSERT OR REPLACE INTO state VALUES(?,?)', (key, str(last_day)))
