@@ -1,0 +1,14 @@
+CRYPTO PAPER LAB - DAGELIJKSE BACKUP NAAR TELEGRAM (Render-versie, 16 dec 2026)
+
+WAT
+Draait de bot op Render (PostgreSQL-modus), dan stuurt hij 1x per dag na 03:00 (NL-tijd) een
+gecomprimeerde kopie van de database naar je Telegram-chat: paper_JJJJMMDD.sqlite.gz (ca. 1-2 MB).
+Alleen als TELEGRAM_TOKEN en TELEGRAM_CHAT_ID zijn ingesteld. Geen extra uren; ~1-2 MB dataverkeer per dag.
+Oracle/eigen server (DB_PATH gezet) gebruikt deploy/backup.sh; GitHub Actions bewaart op branch 'data'.
+
+TERUGZETTEN (bv. na verlopen gratis database)
+1. Maak op Render een nieuwe gratis Postgres-database en zet de nieuwe Internal URL bij DATABASE_URL.
+   Zet ALLOW_NEW_PAPER_ACCOUNT tijdelijk uit (verwijderen), zodat de bot niet leeg begint.
+2. Download de laatste backup uit Telegram en pak uit:   py -3 -c "import gzip,shutil;shutil.copyfileobj(gzip.open('paper_JJJJMMDD.sqlite.gz'),open('paper.sqlite','wb'))"
+3. Importeer met de EXTERNE database-URL (staat bij Connect op de databasepagina):   py -3 import_database.py paper.sqlite
+4. Render: Manual Deploy. Controleer in Telegram dat de stand klopt.
