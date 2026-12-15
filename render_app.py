@@ -64,11 +64,31 @@ def run_tick():
             try: notify(db,ts)
             except Exception: status+=' · Telegram error (check settings)'
     return status
+def daily_backup(now=None):
+    """Render-modus: 1x per dag (na 03:00 NL) een gecomprimeerde kopie van de database naar Telegram.
+    Lokale modus (Oracle) heeft deploy/backup.sh; GitHub Actions maakt zijn eigen backup op branch 'data'.
+    Kost ~1-2 MB dataverkeer per dag en geen extra uren (draait in dezelfde scan-loop)."""
+    import gzip, telegram_link
+    now=now or datetime.now(NL)
+    if LOCAL or now.hour<3: return False
+    day=now.strftime('%Y-%m-%d')
+    with lock:
+        with contextlib.closing(load()) as db:
+            row=db.execute("SELECT value FROM state WHERE key='telegram_backup'").fetchone()
+            if row and row[0]==day: return False
+            data=gzip.compress(db.serialize())
+            name=f'paper_{now.strftime("%Y%m%d")}.sqlite.gz'
+            if not telegram_link.send_document(name,data,f'Crypto Paper Lab backup {now.strftime("%d-%m-%Y")} ({len(data)//1024} KB). Terugzetten: zie LEESMIJ_BACKUP.txt'):
+                return False
+            db.execute("INSERT OR REPLACE INTO state VALUES('telegram_backup',?)",(day,)); save(db)
+    print('Backup naar Telegram verstuurd:',name,flush=True); return True
 def worker():
     global status
     while True:
         try: run_tick()
         except Exception as e: status='Scan did not finish: '+type(e).__name__; print(status,flush=True)
+        try: daily_backup()
+        except Exception as e: print('Backup mislukt:',type(e).__name__,str(e)[:200],flush=True)
         time.sleep(max(5,300-time.time()%300+5))
 def authorized():
     a=request.authorization; key=os.getenv('DASHBOARD_PASSWORD',''); return bool(key and a and hmac.compare_digest(a.username or '', 'william') and hmac.compare_digest(a.password or '',key))

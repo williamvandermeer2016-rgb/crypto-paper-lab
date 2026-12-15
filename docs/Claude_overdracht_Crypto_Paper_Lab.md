@@ -222,3 +222,7 @@ Wat is toegevoegd:
 - Test: `test_low_fee.py`. Alle tests slagen.
 
 Nog niet gedaan (bewust): MultiFactor-afkoeling na verlies; geen strategie-instellingen aangepast.
+
+## 13. Render-account 'Gewoon_William' en Telegram-backup (16 dec 2026)
+
+Tweede Render-workspace (Gewoon_William) draait `crypto-paper-lab` (https://crypto-paper-lab-xwhg.onrender.com) met eigen gratis Postgres `crypto-paper-lab-db` (Frankfurt, verloopt 14-01-2027), `ALLOW_NEW_PAPER_ACCOUNT=yes` (verse start 16-12), eigen Telegram-bot 'Crypto Lab Vriend'. William geeft aan dat deze bot nu de hoofdbron is; GitHub-bot blijft parallel als reserve. Nieuw: `render_app.daily_backup()` stuurt in Render-modus 1x/dag na 03:00 NL een gzip-kopie van de database naar Telegram (`telegram_link.send_document`). Terugzetten: LEESMIJ_BACKUP.txt. Test: test_backup.py.
