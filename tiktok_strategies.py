@@ -8,8 +8,9 @@ import extra_strategies as extra
 import freqtrade_strategies as ft
 import batch3_strategies as batch3
 import batch4_strategies as batch4
-NAMES += extra.NAMES + ft.NAMES + batch3.NAMES + batch4.NAMES
-BACKTEST_ONLY=set(extra.NAMES)|set(ft.NAMES)|set(batch3.NAMES)|set(batch4.NAMES)
+import batch5_strategies as batch5
+NAMES += extra.NAMES + ft.NAMES + batch3.NAMES + batch4.NAMES + batch5.NAMES
+BACKTEST_ONLY=set(extra.NAMES)|set(ft.NAMES)|set(batch3.NAMES)|set(batch4.NAMES)|set(batch5.NAMES)
 FAST={'Soup 8AM IFVG','TJR Liquidity'}|batch4.FAST
 NY=ZoneInfo('America/New_York')
 
@@ -80,6 +81,7 @@ def setup(name,rows,ts):
     if name in ft.NAMES:return ft.setup(name,a,ts,A)
     if name in batch3.NAMES:return batch3.setup(name,a,ts,A)
     if name in batch4.NAMES:return batch4.setup(name,a,ts,A)
+    if name in batch5.NAMES:return batch5.setup(name,a,ts,A)
     if name=='Pat Extreme SR':
         prior=a[-50:-2]; lo=min(x[3] for x in prior); hi=max(x[2] for x in prior)
         ok=prev[3]<=lo+.35*A and abs(prev[4]-prev[1])<=.5*A and bullish and p>prev[2] and p-r[1]>=.7*A

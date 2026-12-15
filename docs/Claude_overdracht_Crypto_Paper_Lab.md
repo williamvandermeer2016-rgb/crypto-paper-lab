@@ -222,3 +222,7 @@ Wat is toegevoegd:
 - Test: `test_low_fee.py`. Alle tests slagen.
 
 Nog niet gedaan (bewust): MultiFactor-afkoeling na verlies; geen strategie-instellingen aangepast.
+
+## 12. Batch 5 (15 dec 2026)
+
+Video's 30-38 beoordeeld (zie LEESMIJ_BATCH5.txt). Twee nieuwe backtest-only strategieën in `batch5_strategies.py`: **Fitz 8AM ORB** en **Fitz 18:00 ORB** (bron: fitztradez). Overige video's overlappen met bestaande strategieën of bevatten geen regels. Totaal nu 40 strategienamen (legacy + ORB + TikTok). PR #2 (lage-kosten-varianten, reden-kolom, levensteken) is op 15 dec gemerged.
