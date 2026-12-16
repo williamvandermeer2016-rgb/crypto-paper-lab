@@ -226,3 +226,8 @@ Nog niet gedaan (bewust): MultiFactor-afkoeling na verlies; geen strategie-inste
 ## 13. Render-account 'Gewoon_William' en Telegram-backup (16 dec 2026)
 
 Tweede Render-workspace (Gewoon_William) draait `crypto-paper-lab` (https://crypto-paper-lab-xwhg.onrender.com) met eigen gratis Postgres `crypto-paper-lab-db` (Frankfurt, verloopt 14-01-2027), `ALLOW_NEW_PAPER_ACCOUNT=yes` (verse start 16-12), eigen Telegram-bot 'Crypto Lab Vriend'. William geeft aan dat deze bot nu de hoofdbron is; GitHub-bot blijft parallel als reserve. Nieuw: `render_app.daily_backup()` stuurt in Render-modus 1x/dag na 03:00 NL een gzip-kopie van de database naar Telegram (`telegram_link.send_document`). Terugzetten: LEESMIJ_BACKUP.txt. Test: test_backup.py.
+
+## 14. Render-opslag gerepareerd (16 dec 2026)
+
+Probleem: in Render-modus schreef elke scan (elke 5 min) de volledige SQLite-database ongecomprimeerd naar PostgreSQL. Dode tuple-versies → ~600 MB/dag → gratis Postgres (1 GB, 256 MB RAM) liep vol en weigerde verbindingen ('Scan did not finish: OperationalError'; dubbele Telegram-berichten omdat 'verzonden' niet kon worden opgeslagen).
+Oplossing (`render_app.py`): database leeft in /tmp zolang het proces draait; alleen bij start gelezen uit Postgres; terugschrijven gzip-gecomprimeerd en hooguit elke `PG_PUSH_SECONDS` (standaard 1800) + bij SIGTERM; `VACUUM` na elke push en `VACUUM FULL` bij start. Gemeten: 1,6 MB tabel na een dag vs 622 MB oud. Oude ongecomprimeerde snapshots blijven leesbaar. Risico: bij harde crash max ~30 min verlies. Test: `test_render_storage.py` (vereist `TEST_PG_URL`).
