@@ -1,0 +1,66 @@
+"""Tests voor de SHORT-varianten (gespiegelde strategieën, alleen papier)."""
+import sqlite3, unittest
+from datetime import datetime
+import bot, orb, tiktok_strategies as tik
+
+
+def long_fixture():
+    # zelfde opzet als test_orb: ORB-uitbraak omhoog met retest, verre weerstand op 120
+    s = int(datetime(2026, 12, 7, 9, 30, tzinfo=orb.NY).timestamp())
+    a = [[s + i * 300, 95, 96, 94, 95, 1] for i in range(-300, 0)]
+    a[-15] = [a[-15][0], 95, 120, 94, 95, 1]; a[-21][2] = 120
+    a += [[s, 98, 100, 97, 99, 1], [s + 300, 99, 100, 96, 98, 1], [s + 600, 98, 100, 97, 99, 1],
+          [s + 900, 99, 104, 99, 103, 1], [s + 1200, 103, 105, 102, 104, 1], [s + 1500, 100.2, 102, 99.9, 101.5, 1]]
+    return a, s + 1800
+
+
+def mirror(rows, K=101.5 * 101.5):
+    return [[r[0], K / r[1], K / r[3], K / r[2], K / r[4], r[5]] for r in rows]
+
+
+class Short(unittest.TestCase):
+    def test_registry(self):
+        self.assertIn('TradeWithPat ORB SHORT', bot.BOTS)                 # live (5m)
+        for n in ('Soup 8AM IFVG SHORT', 'TJR Liquidity SHORT', 'TJR NY Open SHORT'):
+            self.assertIn(n, tik.NAMES); self.assertNotIn(n, bot.BOTS)    # 1m: alleen backtest, net als long
+        self.assertFalse(any('SHORT' in n for n in bot.LOW_FEE_TIK))
+
+    def test_mirror_gives_breakdown_short(self):
+        a, t = long_fixture()
+        self.assertIsNotNone(orb.setup(a, t)[2])                         # long-ORB triggert op origineel
+        down = mirror(a)                                                  # spiegelbeeld = uitbraak omlaag
+        self.assertIsNone(orb.setup(down, t)[2])                         # long-regels zien hier niets
+        s = tik.setup('TradeWithPat ORB SHORT', down, t)
+        self.assertIsNotNone(s); stop, target = s; p = down[-1][4]
+        self.assertGreater(stop, p); self.assertLess(target, p)
+        self.assertIsNone(tik.setup('TradeWithPat ORB SHORT', a, t))      # en op de stijgende grafiek geen short
+
+    def test_accounting(self):
+        db = sqlite3.connect(':memory:'); bot.init(db); b = 'TradeWithPat ORB SHORT'
+        bot.short(db, b, 'BTC', 100, 100, 105, 90, 0)
+        self.assertAlmostEqual(bot.equity(db, b, {'BTC': 100 * (1 - bot.SLIP)}), 1000 - 100 * bot.FEE / (1 + bot.FEE), places=6)
+        self.assertGreater(bot.equity(db, b, {'BTC': 90}), bot.equity(db, b, {'BTC': 110}))   # daling = winst
+        _, c, q, e, cost, *_ = db.execute('SELECT * FROM positions').fetchone()
+        bot.cover(db, b, c, q, e, cost, 90, 0, 8 * 3600, 'target')
+        pnl = db.execute("SELECT pnl FROM trades WHERE side='COVER'").fetchone()[0]
+        qty = 100 / (100 * (1 - bot.SLIP) * (1 + bot.FEE)); entry = 100 * (1 - bot.SLIP); exit_ = 90 * (1 + bot.SLIP)
+        expected = qty * (entry - exit_) - qty * exit_ * bot.FEE - qty * entry * bot.FUNDING_8H - 100 * bot.FEE / (1 + bot.FEE)
+        self.assertAlmostEqual(pnl, expected, places=6); self.assertGreater(pnl, 8)
+        self.assertEqual(db.execute('SELECT COUNT(*) FROM positions').fetchone()[0], 0)
+        self.assertAlmostEqual(bot.equity(db, b, {}), 1000 + pnl, places=6)
+
+    def test_cycle_opens_and_stops(self):
+        db = sqlite3.connect(':memory:'); bot.init(db); b = 'TradeWithPat ORB SHORT'
+        a, t = long_fixture(); down = mirror(a); px = down[-1][4]
+        tik.cycle(db, {'BTC': down}, t, [b], {'BTC': px})
+        pos = db.execute('SELECT qty,stop,target FROM positions WHERE bot=?', (b,)).fetchone()
+        self.assertIsNotNone(pos); self.assertLess(pos[0], 0); self.assertGreater(pos[1], px); self.assertLess(pos[2], px)
+        self.assertEqual(db.execute("SELECT side FROM trades").fetchone()[0], 'SHORT')
+        down.append([t, px, pos[1] * 1.01, px * .999, px, 1])                # koers schiet omhoog door de stop
+        tik.cycle(db, {'BTC': down}, t + 300, [b], {'BTC': px})
+        side, reason, pnl = db.execute("SELECT side,reason,pnl FROM trades WHERE side='COVER'").fetchone()
+        self.assertEqual(reason, 'stop'); self.assertLess(pnl, 0)
+        n, _ = db.execute("SELECT COUNT(*),0 FROM trades WHERE bot=? AND side IN ('SELL','COVER')", (b,)).fetchone(); self.assertEqual(n, 1)
+
+
+if __name__ == '__main__': unittest.main()

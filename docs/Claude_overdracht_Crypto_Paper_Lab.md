@@ -235,3 +235,8 @@ Oplossing (`render_app.py`): database leeft in /tmp zolang het proces draait; al
 ## 15. BTC-filter-varianten (16 dec 2026)
 
 Nieuwe live bots `Trend +BTC`, `Breakout +BTC`, `Momentum +BTC`, `MultiFactor +BTC`: zelfde signalen en kosten (0,4%) als het origineel, maar nieuwe aankopen alleen als de laatste BTC-uurslot boven het gemiddelde van de laatste 200 uursloten staat (`bot.btc_uptrend`). Anders status `btc_filter` ("wacht: BTC onder gemiddelde"); open posities lopen gewoon af. Idee uit video 34 ('4h-timeframe') / analyse dat actieve bots in dalende markt steeds opnieuw instappen. Starten met €1.000 vanaf deploy. Test: test_btc_filter.py.
+
+## 16. SHORT-varianten (16 dec 2026, alleen papier)
+
+`<strategie> SHORT` voor strategieën waarvan de bron zelf een verkoopkant toont: TradeWithPat ORB (live, 5m), Soup 8AM IFVG, TJR Liquidity, TJR NY Open (1m → alleen backtest, net als de long-versie). Fitz ORB volgt zodra PR #3 (batch 5) gemerged is.
+Werkwijze (`tiktok_strategies.setup`): candles spiegelen (x → K/x, hoog↔laag, K=2·prijs²), bestaande long-regels draaien op het spiegelbeeld, stop/doel terugvertalen. Boekhouding (`bot.short`/`bot.cover`): onderpand = budget, geen hefboom; zelfde fee/slippage + financieringskosten `FUNDING_8H`=0,01% per 8 uur. Trades: side SHORT/COVER; rapporten tellen SELL én COVER. Geen 0,1%-varianten voor shorts. Test: test_short.py.

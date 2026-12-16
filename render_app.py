@@ -144,7 +144,7 @@ def dashboard_data(db,trade_limit=25):
     accounts=[]
     for name,cash in db.execute('SELECT bot,cash FROM accounts'):
         value=bot.equity(db,name,prices)
-        n,pnl,wins=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0),COALESCE(SUM(CASE WHEN pnl>0 THEN 1 ELSE 0 END),0) FROM trades WHERE bot=? AND side='SELL'",(name,)).fetchone()
+        n,pnl,wins=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0),COALESCE(SUM(CASE WHEN pnl>0 THEN 1 ELSE 0 END),0) FROM trades WHERE bot=? AND side IN ('SELL','COVER')",(name,)).fetchone()
         dd=storage.max_dd(db,name)
         accounts.append(dict(name=name,value=value,cash=cash,ret=(value/1000-1)*100,n=n,pnl=pnl,win=wins/n*100 if n else None,dd=dd*100 if dd is not None else None))
     accounts.sort(key=lambda a:a['value'],reverse=True)
