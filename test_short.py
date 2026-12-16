@@ -64,3 +64,18 @@ class Short(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class FitzShort(unittest.TestCase):
+    def test_8am_breakdown(self):
+        import batch5_strategies as b5
+        t0 = int(datetime(2026, 11, 2, 0, 0, tzinfo=b5.NY).timestamp()); bo = int(datetime(2026, 11, 3, 8, 40, tzinfo=b5.NY).timestamp())
+        a = []
+        for i in range(576):                                     # vlak rond 100, om 8:40 NY een daling onder de range
+            t = t0 + i * 300; o = 100.0; c = 99.8 if t == bo else 100.0
+            if t > bo: o = c = 99.7
+            a.append([t, o, max(o, c) + .05, min(o, c) - .05, c, 1])
+        k = next(i for i, r in enumerate(a) if r[0] == bo) + 1
+        s = tik.setup('Fitz 8AM ORB SHORT', a[:k], bo + 300)
+        self.assertIsNotNone(s); self.assertGreater(s[0], a[k - 1][4])
+        self.assertIsNone(tik.setup('Fitz 8AM ORB', a[:k], bo + 300))   # long ziet niets

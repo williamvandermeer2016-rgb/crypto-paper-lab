@@ -1,0 +1,28 @@
+CRYPTO PAPER LAB - BATCH 5 (15 december 2026, Claude)
+Alleen backtest (BACKTEST_ONLY). Live scan verandert niet. Long-only, papiergeld.
+
+BRON: TikTok-video's 30-38 (beelden en ondertitels bekeken; geluid kon niet worden uitgeschreven).
+
+NIEUW (batch5_strategies.py, 5m-candles)
+1. Fitz 8AM ORB   - fitztradez 'Best 2026 ORB trading strategies' (video 38)
+   Range = 08:00-08:15 New York. Eerste 5m-close boven de range-high tussen 08:15 en 09:30 NY -> instap.
+   Stop: onder range-low (-0,1 ATR). Doel: 2R netto.
+2. Fitz 18:00 ORB  - zelfde video, 'ORB Gold 6pm EST, first 5 min candle'
+   Range = 5m-candle 18:00-18:05 NY. Eerste 5m-close erboven tussen 18:05 en 20:00 NY -> instap.
+   Stop: onder candle-low (-0,1 ATR). Doel: 2R netto.
+
+EIGEN AANNAMES: doel 2R (video zegt alleen 'target higher'), venster 18:05-20:00, ATR-buffer, alleen long.
+NIET OVERGENOMEN: tijd-exit om 9:30 (engine kent alleen stop/doel), short-kant.
+
+NIET TOEGEVOEGD (overlap of geen strategie)
+- video 30 thesouproom '9am CR model'      = Soup 8AM IFVG
+- video 32 cyforex2 'S-L-C'                 = SLC Structure
+- video 35 TJR '2026 strategy'              = TJR Liquidity (liq sesh/1h/4h -> 5m BOS/IFVG -> 5m EQ/FVG); alleen 1m BOS nieuw
+- video 36 TradeWithPat 'Gold strategy'     = Pat Support Range Retest / Pat Extreme SR (level houdt + bevestiging)
+- video 37 miketradesdaily 15m ORB-indicator en de 9:30-9:45-variant van video 38 = TradeWithPat ORB
+- video 31 Craig Percoco (beginnersstappen), 33 TJR (teaser zonder regels), 34 ('gebruik 4h-timeframe'): geen strategie.
+  Idee uit 34 (4h-trendfilter) kan later als filtervariant.
+
+TESTEN
+py -3 -m unittest test_batch5 test_extra test_tiktok -v
+Backtest: GitHub > Actions > Backtest > Run workflow (draait alle strategieen, ook batch 5).
