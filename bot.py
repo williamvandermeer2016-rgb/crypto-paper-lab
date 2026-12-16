@@ -13,10 +13,20 @@ COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanRev
 # De originele bots blijven ongewijzigd; zo zie je per strategie of de kosten het probleem zijn of de strategie zelf.
 LOW_FEE=.001; LF=' 0,1%'
 TIK_LIVE=[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]
-LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE]
-LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY
-BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK
-def base_name(b): return b[:-len(LF)] if b.endswith(LF) else b
+LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE if not tik.is_short(n)]
+# BTC-filter-varianten (dec 2026): zelfde strategie en kosten, maar alleen nieuwe aankopen als BTC (1h-slot)
+# boven zijn 200-uursgemiddelde staat. Daalt de markt, dan wachten ze; open posities lopen gewoon af.
+BF=' +BTC'; BTC_FILTER_BOTS=['Trend','Breakout','Momentum','MultiFactor']; BTC_FILTER_LEGACY=[b+BF for b in BTC_FILTER_BOTS]
+LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY+BTC_FILTER_LEGACY
+BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY
+def base_name(b):
+    for suffix in (LF,BF):
+        if b.endswith(suffix): return b[:-len(suffix)]
+    return b
+def btc_uptrend(h):
+    """True als de laatste BTC-uurslot boven het gemiddelde van de laatste 200 uursloten ligt."""
+    z=[x[4] for x in h][-200:]
+    return len(z)>=200 and z[-1]>sum(z)/len(z)
 def fee_for(b): return LOW_FEE if b.endswith(LF) else FEE
 
 def ema(a,n):
@@ -135,7 +145,25 @@ def init(db):
     db.commit()
 
 def equity(db,b,prices):
-    return db.execute('SELECT cash FROM accounts WHERE bot=?',(b,)).fetchone()[0]+sum(q*prices.get(c,e) for c,q,e in db.execute('SELECT coin,qty,entry FROM positions WHERE bot=?',(b,)))
+    total=db.execute('SELECT cash FROM accounts WHERE bot=?',(b,)).fetchone()[0]
+    for c,q,e,cost in db.execute('SELECT coin,qty,entry,cost FROM positions WHERE bot=?',(b,)):
+        px=prices.get(c,e)
+        total+=q*px if q>=0 else cost+(-q)*(e-px)-cost*_fee_share(b)   # short: onderpand + winst/verlies
+    return total
+def _fee_share(b): F=fee_for(b); return F/(1+F)   # instapfee die al van het onderpand af is
+
+# Short (dec 2026, alleen papier): je 'verkoopt' een munt die je niet hebt en koopt hem later terug.
+# Onderpand = budget (geen hefboom). Kosten: dezelfde fee/slippage als long + financieringskosten zoals bij
+# perpetual futures (FUNDING_8H per 8 uur over de positiewaarde).
+FUNDING_8H=.0001
+def short(db,b,c,price,budget,stop,target,ts):
+    F=fee_for(b); fill=price*(1-SLIP); q=budget/(fill*(1+F)); fee=q*fill*F
+    db.execute('UPDATE accounts SET cash=cash-? WHERE bot=?',(budget,b)); db.execute('INSERT INTO positions VALUES(?,?,?,?,?,?,?,?)',(b,c,-q,fill,budget,stop,target,ts)); db.execute('INSERT INTO trades(bot,coin,side,ts,price,qty,fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?)',(b,c,'SHORT',ts,fill,q,fee,None,'signal'))
+
+def cover(db,b,c,q,entry,cost,price,opened,ts,reason):
+    q=-q; F=fee_for(b); fill=price*(1+SLIP); fee=q*fill*F; funding=q*entry*FUNDING_8H*max(0,ts-opened)/28800
+    proceeds=q*entry+q*(entry-fill)-fee-funding     # onderpand na instapfee + resultaat - kosten
+    db.execute('UPDATE accounts SET cash=cash+? WHERE bot=?',(proceeds,b)); db.execute('DELETE FROM positions WHERE bot=? AND coin=?',(b,c)); db.execute('INSERT INTO trades(bot,coin,side,ts,price,qty,fee,pnl,reason) VALUES(?,?,?,?,?,?,?,?,?)',(b,c,'COVER',ts,fill,q,fee+funding,proceeds-cost,reason))
 
 def buy(db,b,c,price,budget,stop,target,ts):
     F=fee_for(b); fill=price*(1+SLIP); q=budget/(fill*(1+F)); fee=q*fill*F
@@ -164,7 +192,7 @@ def cycle(db,data,ts,execution_prices=None):
         if not db.execute("SELECT 1 FROM state WHERE key='benchmark'").fetchone():
             for c,w in [('BTC',400),('ETH',300),('SOL',200)]: buy(db,'Benchmark',c,(execution_prices or prices)[c],w,0,0,ts)
             db.execute("INSERT INTO state VALUES('benchmark','1')")
-        btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1
+        btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1; btc_up=btc_uptrend(data['BTC'][1])
         snapshots={c:metrics(a,h,br) for c,(a,h) in data.items()}
         for c,m in snapshots.items(): db.execute('INSERT OR REPLACE INTO research_market VALUES(?,?,?)',(ts,c,json.dumps(m)))
         for b in LEGACY_ALL:
@@ -172,6 +200,9 @@ def cycle(db,data,ts,execution_prices=None):
             if old_day!=day: base=eq; db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,b))
             if eq<=base*.97:
                 for c in data: log_signal(db,ts,b,c,'daily_limit',snapshots[c])
+                continue
+            if b.endswith(BF) and not btc_up:
+                for c in data: log_signal(db,ts,b,c,'btc_filter',snapshots[c])
                 continue
             for c,(a,h) in data.items():
                 if db.execute('SELECT COUNT(*) FROM positions WHERE bot=?',(b,)).fetchone()[0]>=3:
@@ -197,7 +228,7 @@ def cycle(db,data,ts,execution_prices=None):
 REASONS={'no_signal':'geen signaal','reward_too_low':'winst < kosten','invalid_fill':'stop ongeldig','gap_invalid_stop':'stop ongeldig',
     'invalid_stop':'stop ongeldig','invalid_risk':'stop ongeldig','daily_limit':'daglimiet 3%','position_limit':'max 3 posities',
     'budget_too_low':'budget te klein','too_small':'budget te klein','spy_filter':'S&P-filter','outside_session':'buiten sessie',
-    'buy':'gekocht','entered':'gekocht','checked':'gecontroleerd'}
+    'buy':'gekocht','entered':'gekocht','checked':'gecontroleerd','btc_filter':'wacht: BTC onder gemiddelde','short':'short geopend'}
 QUIET={'no_signal','already_held','checked'}          # komen altijd voor; alleen tonen als er niets anders is
 def max_silence(b):
     """Hoe lang een bot zonder logregel mag zijn voordat het rapport alarm slaat (seconden)."""
@@ -222,7 +253,7 @@ def report(db):
     row=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices=json.loads(row[0]) if row else {}; print('\nBot                 Waarde EUR   Rendement    Gesloten   Netto P/L   Laatste 4 uur')
     now=db.execute('SELECT MAX(ts) FROM research_signals').fetchone()[0] or int(time.time())   # 'nu' = laatste scan (werkt ook in backtests)
     for b in sorted(BOTS+['Benchmark'],key=lambda b:equity(db,b,prices),reverse=True):
-        e=equity(db,b,prices); n,p=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0) FROM trades WHERE bot=? AND side='SELL'",(b,)).fetchone()
+        e=equity(db,b,prices); n,p=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0) FROM trades WHERE bot=? AND side IN ('SELL','COVER')",(b,)).fetchone()
         why='' if b=='Benchmark' else reason(db,b,now)
         print(f'{b:18} {e:10.2f} {e/10-100:10.2f}% {n:10} {p:10.2f}   {why}')
 
@@ -236,7 +267,7 @@ def export_research(db,folder):
     with contextlib.redirect_stdout(buf):
         report(db)
         for b in BOTS+['Benchmark']:
-            pnls=[x[0] for x in db.execute("SELECT pnl FROM trades WHERE bot=? AND side='SELL'",(b,))]; wins=sum(x>0 for x in pnls); losses=-sum(x for x in pnls if x<0); gross=sum(x for x in pnls if x>0); dd=db.execute('SELECT MAX(drawdown) FROM research_equity WHERE bot=?',(b,)).fetchone()[0]; fees=db.execute('SELECT COALESCE(SUM(fee),0) FROM trades WHERE bot=?',(b,)).fetchone()[0]
+            pnls=[x[0] for x in db.execute("SELECT pnl FROM trades WHERE bot=? AND side IN ('SELL','COVER')",(b,))]; wins=sum(x>0 for x in pnls); losses=-sum(x for x in pnls if x<0); gross=sum(x for x in pnls if x>0); dd=db.execute('SELECT MAX(drawdown) FROM research_equity WHERE bot=?',(b,)).fetchone()[0]; fees=db.execute('SELECT COALESCE(SUM(fee),0) FROM trades WHERE bot=?',(b,)).fetchone()[0]
             print(b,'winrate',round(wins/len(pnls)*100,2) if pnls else 'n.v.t.', 'profit factor',round(gross/losses,2) if losses else 'n.v.t.', 'max drawdown vanaf V3',round(dd*100,2) if dd is not None else 'n.v.t.', 'fees',round(fees,2))
         print('Signalen sinds V3:',list(db.execute('SELECT bot,status,COUNT(*) FROM research_signals GROUP BY bot,status')))
     (folder/'daily_report.txt').write_text(buf.getvalue(),encoding='utf-8')

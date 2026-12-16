@@ -1,5 +1,5 @@
 """Single-instance experimental Render web service. PostgreSQL stores atomic SQLite snapshots."""
-import os,time,threading,sqlite3,io,contextlib,hmac,html,zipfile,tempfile,shutil
+import os,time,threading,sqlite3,io,contextlib,hmac,html,zipfile,tempfile,shutil,gzip,signal
 from pathlib import Path
 from flask import Flask,request,Response,send_file,render_template_string
 import json
@@ -25,21 +25,60 @@ def open_local():
             print('Database aangemaakt uit seed/paper_seed.sqlite (backup 8 dec 2026)',flush=True)
         elif os.getenv('ALLOW_NEW_PAPER_ACCOUNT')!='yes': raise RuntimeError('Geen database; zet seed terug of sta een nieuwe test expliciet toe.')
     db=sqlite3.connect(dbpath,timeout=30); db.execute('PRAGMA journal_mode=WAL'); db.execute('PRAGMA synchronous=NORMAL'); return db
+# Render/PostgreSQL-modus (dec 2026): de database leeft als bestand in /tmp zolang de dienst draait.
+# Alleen bij de start wordt hij uit PostgreSQL gelezen; terugschrijven gebeurt gecomprimeerd en hooguit
+# elke PG_PUSH_SECONDS (standaard 30 min), plus bij afsluiten. Vroeger ging elke scan (elke 5 min) de
+# volledige database ongecomprimeerd naar PostgreSQL; daardoor liep de gratis database (1 GB) vol en
+# viel hij om. Risico nu: bij een harde crash gaat hooguit ~30 min stand verloren.
+PG_PUSH_SECONDS=int(os.getenv('PG_PUSH_SECONDS','1800'))
+_pg_loaded=False; _last_push=0.0
+def _decode(payload):
+    payload=bytes(payload)
+    return gzip.decompress(payload) if payload[:2]==b'\x1f\x8b' else payload   # oude snapshots zijn ongecomprimeerd
 def load():
+    global _pg_loaded,_last_push
     if LOCAL: return open_local()
-    with connect() as p:
-        p.execute('CREATE TABLE IF NOT EXISTS paper_snapshot (id integer PRIMARY KEY, payload bytea NOT NULL)')
-        row=p.execute('SELECT payload FROM paper_snapshot WHERE id=1').fetchone()
-    if row: dbpath.write_bytes(bytes(row[0]))
-    else:
-        if os.getenv('ALLOW_NEW_PAPER_ACCOUNT')!='yes': raise RuntimeError('Geen database; importeer eerst of sta een nieuwe test expliciet toe.')
-        dbpath.unlink(missing_ok=True)
+    if not _pg_loaded:
+        with connect() as p:
+            p.execute('CREATE TABLE IF NOT EXISTS paper_snapshot (id integer PRIMARY KEY, payload bytea NOT NULL)')
+            row=p.execute('SELECT payload FROM paper_snapshot WHERE id=1').fetchone()
+        if row: dbpath.write_bytes(_decode(row[0]))
+        else:
+            if os.getenv('ALLOW_NEW_PAPER_ACCOUNT')!='yes': raise RuntimeError('Geen database; importeer eerst of sta een nieuwe test expliciet toe.')
+            dbpath.unlink(missing_ok=True)
+        _pg_loaded=True; _last_push=time.time()
+        try: compact_pg()
+        except Exception as e: print('Opruimen PostgreSQL overgeslagen:',type(e).__name__,flush=True)
     return sqlite3.connect(dbpath)
+def push_pg(db=None,force=False):
+    """Schrijf de lokale database gecomprimeerd naar PostgreSQL (hooguit elke PG_PUSH_SECONDS, tenzij force)."""
+    global _last_push
+    if LOCAL or not _pg_loaded: return False
+    if not force and time.time()-_last_push<PG_PUSH_SECONDS: return False
+    own=db is None
+    if own: db=sqlite3.connect(dbpath)
+    try: payload=gzip.compress(db.serialize(),6)
+    finally:
+        if own: db.close()
+    with connect() as p: p.execute('INSERT INTO paper_snapshot VALUES(1,%s) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',(payload,))
+    _last_push=time.time()
+    try:
+        with psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=15,autocommit=True) as p: p.execute('VACUUM paper_snapshot')
+    except Exception: pass
+    print(f'Stand opgeslagen in PostgreSQL ({len(payload)//1024} KB gecomprimeerd)',flush=True); return True
+def compact_pg():
+    """Eenmalig bij start: geef ruimte van oude snapshot-versies terug (tabel heeft maar 1 rij, dus snel)."""
+    with psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=15,autocommit=True) as p: p.execute('VACUUM FULL paper_snapshot')
 def save(db):
     db.commit()
     if LOCAL: return                      # lokaal: alleen gewijzigde rijen worden geschreven
-    payload=db.serialize()
-    with connect() as p: p.execute('INSERT INTO paper_snapshot VALUES(1,%s) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',(payload,))
+    try: push_pg(db)
+    except Exception as e: print('Opslaan in PostgreSQL mislukt (lokale stand blijft bewaard):',type(e).__name__,flush=True)
+def _shutdown(*_):
+    try:
+        with lock: push_pg(force=True)
+    except Exception as e: print('Laatste opslag mislukt:',type(e).__name__,flush=True)
+    raise SystemExit(0)
 def notify(db,ts):
     row=db.execute("SELECT value FROM state WHERE key='telegram_trade'").fetchone(); sent=int(row[0]) if row else 0
     for ident,b,c,side,price,pnl in db.execute('SELECT id,bot,coin,side,price,pnl FROM trades WHERE id>? ORDER BY id',(sent,)).fetchall():
@@ -64,11 +103,31 @@ def run_tick():
             try: notify(db,ts)
             except Exception: status+=' · Telegram error (check settings)'
     return status
+def daily_backup(now=None):
+    """Render-modus: 1x per dag (na 03:00 NL) een gecomprimeerde kopie van de database naar Telegram.
+    Lokale modus (Oracle) heeft deploy/backup.sh; GitHub Actions maakt zijn eigen backup op branch 'data'.
+    Kost ~1-2 MB dataverkeer per dag en geen extra uren (draait in dezelfde scan-loop)."""
+    import gzip, telegram_link
+    now=now or datetime.now(NL)
+    if LOCAL or now.hour<3: return False
+    day=now.strftime('%Y-%m-%d')
+    with lock:
+        with contextlib.closing(load()) as db:
+            row=db.execute("SELECT value FROM state WHERE key='telegram_backup'").fetchone()
+            if row and row[0]==day: return False
+            data=gzip.compress(db.serialize())
+            name=f'paper_{now.strftime("%Y%m%d")}.sqlite.gz'
+            if not telegram_link.send_document(name,data,f'Crypto Paper Lab backup {now.strftime("%d-%m-%Y")} ({len(data)//1024} KB). Terugzetten: zie LEESMIJ_BACKUP.txt'):
+                return False
+            db.execute("INSERT OR REPLACE INTO state VALUES('telegram_backup',?)",(day,)); save(db)
+    print('Backup naar Telegram verstuurd:',name,flush=True); return True
 def worker():
     global status
     while True:
         try: run_tick()
         except Exception as e: status='Scan did not finish: '+type(e).__name__; print(status,flush=True)
+        try: daily_backup()
+        except Exception as e: print('Backup mislukt:',type(e).__name__,str(e)[:200],flush=True)
         time.sleep(max(5,300-time.time()%300+5))
 def authorized():
     a=request.authorization; key=os.getenv('DASHBOARD_PASSWORD',''); return bool(key and a and hmac.compare_digest(a.username or '', 'william') and hmac.compare_digest(a.password or '',key))
@@ -85,7 +144,7 @@ def dashboard_data(db,trade_limit=25):
     accounts=[]
     for name,cash in db.execute('SELECT bot,cash FROM accounts'):
         value=bot.equity(db,name,prices)
-        n,pnl,wins=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0),COALESCE(SUM(CASE WHEN pnl>0 THEN 1 ELSE 0 END),0) FROM trades WHERE bot=? AND side='SELL'",(name,)).fetchone()
+        n,pnl,wins=db.execute("SELECT COUNT(*),COALESCE(SUM(pnl),0),COALESCE(SUM(CASE WHEN pnl>0 THEN 1 ELSE 0 END),0) FROM trades WHERE bot=? AND side IN ('SELL','COVER')",(name,)).fetchone()
         dd=storage.max_dd(db,name)
         accounts.append(dict(name=name,value=value,cash=cash,ret=(value/1000-1)*100,n=n,pnl=pnl,win=wins/n*100 if n else None,dd=dd*100 if dd is not None else None))
     accounts.sort(key=lambda a:a['value'],reverse=True)
@@ -360,6 +419,7 @@ if __name__=='__main__':
     print('Modus:', 'lokale database '+str(dbpath) if LOCAL else 'PostgreSQL-snapshot (Render)',flush=True)
     if os.getenv('PAUSE_SCANNER')=='yes': status='Scanner gepauzeerd (PAUSE_SCANNER=yes) - alleen dashboard/export'; print(status,flush=True)
     else: threading.Thread(target=worker,daemon=True).start()
+    if not LOCAL: signal.signal(signal.SIGTERM,_shutdown)   # Render stuurt SIGTERM bij herstart/deploy
     host,port=os.getenv('HOST','0.0.0.0'),int(os.getenv('PORT','10000'))
     try:
         from waitress import serve; serve(app,host=host,port=port,threads=4)

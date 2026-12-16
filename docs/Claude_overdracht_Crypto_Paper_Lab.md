@@ -226,3 +226,23 @@ Nog niet gedaan (bewust): MultiFactor-afkoeling na verlies; geen strategie-inste
 ## 12. Batch 5 (15 dec 2026)
 
 Video's 30-38 beoordeeld (zie LEESMIJ_BATCH5.txt). Twee nieuwe backtest-only strategieën in `batch5_strategies.py`: **Fitz 8AM ORB** en **Fitz 18:00 ORB** (bron: fitztradez). Overige video's overlappen met bestaande strategieën of bevatten geen regels. Totaal nu 40 strategienamen (legacy + ORB + TikTok). PR #2 (lage-kosten-varianten, reden-kolom, levensteken) is op 15 dec gemerged.
+
+## 13. Render-account 'Gewoon_William' en Telegram-backup (16 dec 2026)
+
+Tweede Render-workspace (Gewoon_William) draait `crypto-paper-lab` (https://crypto-paper-lab-xwhg.onrender.com) met eigen gratis Postgres `crypto-paper-lab-db` (Frankfurt, verloopt 14-01-2027), `ALLOW_NEW_PAPER_ACCOUNT=yes` (verse start 16-12), eigen Telegram-bot 'Crypto Lab Vriend'. William geeft aan dat deze bot nu de hoofdbron is; GitHub-bot blijft parallel als reserve. Nieuw: `render_app.daily_backup()` stuurt in Render-modus 1x/dag na 03:00 NL een gzip-kopie van de database naar Telegram (`telegram_link.send_document`). Terugzetten: LEESMIJ_BACKUP.txt. Test: test_backup.py.
+
+## 14. Render-opslag gerepareerd (16 dec 2026)
+
+Probleem: in Render-modus schreef elke scan (elke 5 min) de volledige SQLite-database ongecomprimeerd naar PostgreSQL. Dode tuple-versies → ~600 MB/dag → gratis Postgres (1 GB, 256 MB RAM) liep vol en weigerde verbindingen ('Scan did not finish: OperationalError'; dubbele Telegram-berichten omdat 'verzonden' niet kon worden opgeslagen).
+Oplossing (`render_app.py`): database leeft in /tmp zolang het proces draait; alleen bij start gelezen uit Postgres; terugschrijven gzip-gecomprimeerd en hooguit elke `PG_PUSH_SECONDS` (standaard 1800) + bij SIGTERM; `VACUUM` na elke push en `VACUUM FULL` bij start. Gemeten: 1,6 MB tabel na een dag vs 622 MB oud. Oude ongecomprimeerde snapshots blijven leesbaar. Risico: bij harde crash max ~30 min verlies. Test: `test_render_storage.py` (vereist `TEST_PG_URL`).
+
+## 15. BTC-filter-varianten (16 dec 2026)
+
+Nieuwe live bots `Trend +BTC`, `Breakout +BTC`, `Momentum +BTC`, `MultiFactor +BTC`: zelfde signalen en kosten (0,4%) als het origineel, maar nieuwe aankopen alleen als de laatste BTC-uurslot boven het gemiddelde van de laatste 200 uursloten staat (`bot.btc_uptrend`). Anders status `btc_filter` ("wacht: BTC onder gemiddelde"); open posities lopen gewoon af. Idee uit video 34 ('4h-timeframe') / analyse dat actieve bots in dalende markt steeds opnieuw instappen. Starten met €1.000 vanaf deploy. Test: test_btc_filter.py.
+
+## 16. SHORT-varianten (16 dec 2026, alleen papier)
+
+`<strategie> SHORT` voor strategieën waarvan de bron zelf een verkoopkant toont: TradeWithPat ORB (live, 5m), Soup 8AM IFVG, TJR Liquidity, TJR NY Open (1m → alleen backtest, net als de long-versie). Fitz ORB volgt zodra PR #3 (batch 5) gemerged is.
+Werkwijze (`tiktok_strategies.setup`): candles spiegelen (x → K/x, hoog↔laag, K=2·prijs²), bestaande long-regels draaien op het spiegelbeeld, stop/doel terugvertalen. Boekhouding (`bot.short`/`bot.cover`): onderpand = budget, geen hefboom; zelfde fee/slippage + financieringskosten `FUNDING_8H`=0,01% per 8 uur. Trades: side SHORT/COVER; rapporten tellen SELL én COVER. Geen 0,1%-varianten voor shorts. Test: test_short.py.
+
+- 16 dec: PR #3 (batch 5) bijgewerkt op main; Fitz 8AM ORB en Fitz 18:00 ORB kregen ook een SHORT-variant (backtest-only, net als de long-versie). Totaal 46 strategienamen.
