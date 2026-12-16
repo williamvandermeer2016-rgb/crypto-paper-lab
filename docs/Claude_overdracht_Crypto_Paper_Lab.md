@@ -231,3 +231,7 @@ Tweede Render-workspace (Gewoon_William) draait `crypto-paper-lab` (https://cryp
 
 Probleem: in Render-modus schreef elke scan (elke 5 min) de volledige SQLite-database ongecomprimeerd naar PostgreSQL. Dode tuple-versies → ~600 MB/dag → gratis Postgres (1 GB, 256 MB RAM) liep vol en weigerde verbindingen ('Scan did not finish: OperationalError'; dubbele Telegram-berichten omdat 'verzonden' niet kon worden opgeslagen).
 Oplossing (`render_app.py`): database leeft in /tmp zolang het proces draait; alleen bij start gelezen uit Postgres; terugschrijven gzip-gecomprimeerd en hooguit elke `PG_PUSH_SECONDS` (standaard 1800) + bij SIGTERM; `VACUUM` na elke push en `VACUUM FULL` bij start. Gemeten: 1,6 MB tabel na een dag vs 622 MB oud. Oude ongecomprimeerde snapshots blijven leesbaar. Risico: bij harde crash max ~30 min verlies. Test: `test_render_storage.py` (vereist `TEST_PG_URL`).
+
+## 15. BTC-filter-varianten (16 dec 2026)
+
+Nieuwe live bots `Trend +BTC`, `Breakout +BTC`, `Momentum +BTC`, `MultiFactor +BTC`: zelfde signalen en kosten (0,4%) als het origineel, maar nieuwe aankopen alleen als de laatste BTC-uurslot boven het gemiddelde van de laatste 200 uursloten staat (`bot.btc_uptrend`). Anders status `btc_filter` ("wacht: BTC onder gemiddelde"); open posities lopen gewoon af. Idee uit video 34 ('4h-timeframe') / analyse dat actieve bots in dalende markt steeds opnieuw instappen. Starten met €1.000 vanaf deploy. Test: test_btc_filter.py.

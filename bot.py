@@ -14,9 +14,19 @@ COINS=['BTC','ETH','SOL','XRP','LINK']; LEGACY_BOTS=['Trend','Breakout','MeanRev
 LOW_FEE=.001; LF=' 0,1%'
 TIK_LIVE=[n for n in tik.NAMES if n not in tik.FAST and n not in tik.BACKTEST_ONLY]
 LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE]
-LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY
-BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK
-def base_name(b): return b[:-len(LF)] if b.endswith(LF) else b
+# BTC-filter-varianten (dec 2026): zelfde strategie en kosten, maar alleen nieuwe aankopen als BTC (1h-slot)
+# boven zijn 200-uursgemiddelde staat. Daalt de markt, dan wachten ze; open posities lopen gewoon af.
+BF=' +BTC'; BTC_FILTER_BOTS=['Trend','Breakout','Momentum','MultiFactor']; BTC_FILTER_LEGACY=[b+BF for b in BTC_FILTER_BOTS]
+LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY+BTC_FILTER_LEGACY
+BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY
+def base_name(b):
+    for suffix in (LF,BF):
+        if b.endswith(suffix): return b[:-len(suffix)]
+    return b
+def btc_uptrend(h):
+    """True als de laatste BTC-uurslot boven het gemiddelde van de laatste 200 uursloten ligt."""
+    z=[x[4] for x in h][-200:]
+    return len(z)>=200 and z[-1]>sum(z)/len(z)
 def fee_for(b): return LOW_FEE if b.endswith(LF) else FEE
 
 def ema(a,n):
@@ -164,7 +174,7 @@ def cycle(db,data,ts,execution_prices=None):
         if not db.execute("SELECT 1 FROM state WHERE key='benchmark'").fetchone():
             for c,w in [('BTC',400),('ETH',300),('SOL',200)]: buy(db,'Benchmark',c,(execution_prices or prices)[c],w,0,0,ts)
             db.execute("INSERT INTO state VALUES('benchmark','1')")
-        btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1
+        btc=data['BTC'][0]; br=btc[-1][4]/btc[-97][4]-1; btc_up=btc_uptrend(data['BTC'][1])
         snapshots={c:metrics(a,h,br) for c,(a,h) in data.items()}
         for c,m in snapshots.items(): db.execute('INSERT OR REPLACE INTO research_market VALUES(?,?,?)',(ts,c,json.dumps(m)))
         for b in LEGACY_ALL:
@@ -172,6 +182,9 @@ def cycle(db,data,ts,execution_prices=None):
             if old_day!=day: base=eq; db.execute('UPDATE accounts SET day=?,day_equity=? WHERE bot=?',(day,base,b))
             if eq<=base*.97:
                 for c in data: log_signal(db,ts,b,c,'daily_limit',snapshots[c])
+                continue
+            if b.endswith(BF) and not btc_up:
+                for c in data: log_signal(db,ts,b,c,'btc_filter',snapshots[c])
                 continue
             for c,(a,h) in data.items():
                 if db.execute('SELECT COUNT(*) FROM positions WHERE bot=?',(b,)).fetchone()[0]>=3:
@@ -197,7 +210,7 @@ def cycle(db,data,ts,execution_prices=None):
 REASONS={'no_signal':'geen signaal','reward_too_low':'winst < kosten','invalid_fill':'stop ongeldig','gap_invalid_stop':'stop ongeldig',
     'invalid_stop':'stop ongeldig','invalid_risk':'stop ongeldig','daily_limit':'daglimiet 3%','position_limit':'max 3 posities',
     'budget_too_low':'budget te klein','too_small':'budget te klein','spy_filter':'S&P-filter','outside_session':'buiten sessie',
-    'buy':'gekocht','entered':'gekocht','checked':'gecontroleerd'}
+    'buy':'gekocht','entered':'gekocht','checked':'gecontroleerd','btc_filter':'wacht: BTC onder gemiddelde'}
 QUIET={'no_signal','already_held','checked'}          # komen altijd voor; alleen tonen als er niets anders is
 def max_silence(b):
     """Hoe lang een bot zonder logregel mag zijn voordat het rapport alarm slaat (seconden)."""
