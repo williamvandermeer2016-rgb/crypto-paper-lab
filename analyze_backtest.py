@@ -21,7 +21,7 @@ def summarize(folder):
     for bot, cash in db.execute('SELECT bot,cash FROM accounts'):
         pos = db.execute('SELECT coin,qty,entry FROM positions WHERE bot=?', (bot,)).fetchall()
         value = cash + sum(q * prices.get(c, e) for c, q, e in pos)
-        sells = db.execute("SELECT pnl,fee,coin,ts FROM trades WHERE bot=? AND side='SELL'", (bot,)).fetchall()
+        sells = db.execute("SELECT pnl,fee,coin,ts FROM trades WHERE bot=? AND side IN ('SELL','COVER')", (bot,)).fetchall()
         fees = db.execute('SELECT COALESCE(SUM(fee),0) FROM trades WHERE bot=?', (bot,)).fetchone()[0]
         buys = {}
         for coin, ts in db.execute("SELECT coin,ts FROM trades WHERE bot=? AND side='BUY' ORDER BY id", (bot,)):

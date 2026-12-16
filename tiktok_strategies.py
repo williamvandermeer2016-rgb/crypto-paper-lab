@@ -11,6 +11,19 @@ import batch4_strategies as batch4
 NAMES += extra.NAMES + ft.NAMES + batch3.NAMES + batch4.NAMES
 BACKTEST_ONLY=set(extra.NAMES)|set(ft.NAMES)|set(batch3.NAMES)|set(batch4.NAMES)
 FAST={'Soup 8AM IFVG','TJR Liquidity'}|batch4.FAST
+# SHORT-varianten (dec 2026): gespiegelde versie van strategieën waarvan de bron zelf een verkoopkant laat zien.
+# Werkwijze: de candles worden omgekeerd (prijs x -> K/x, hoog<->laag), de bestaande long-regels draaien op die
+# spiegelbeeldgrafiek, en stop/doel worden terugvertaald. Een uitbraak omhoog in het spiegelbeeld is een uitbraak
+# omlaag in het echt. Status (live/backtest, 1m/5m) volgt de long-versie.
+SH=' SHORT'
+SHORT_BASES=['TradeWithPat ORB','Soup 8AM IFVG','TJR Liquidity','TJR NY Open']
+SHORT_NAMES=[n+SH for n in SHORT_BASES]
+NAMES += SHORT_NAMES
+FAST |= {n+SH for n in SHORT_BASES if n in FAST}
+BACKTEST_ONLY |= {n+SH for n in SHORT_BASES if n in BACKTEST_ONLY or n in FAST}
+def is_short(name): return name.endswith(SH)
+def _mirror(rows,K):
+    return [[r[0],K/r[1],K/r[3],K/r[2],K/r[4],r[5]] for r in rows]
 NY=ZoneInfo('America/New_York')
 
 _CACHE={}
@@ -71,6 +84,19 @@ def bullish_ifvg(a):
 
 def setup(name,rows,ts):
     import bot
+    if is_short(name):
+        base=name[:-len(SH)]
+        live=closed(rows,ts,60 if base in FAST else 300)
+        if not live or live[-1][4]<=0: return None
+        K=2*live[-1][4]**2          # factor 2: spiegelprijzen botsen niet met de cache van de echte candles
+        s=setup(base,_mirror(live,K),ts)
+        if not s: return None
+        stop,target=s; p=live[-1][4]
+        stop=K/stop if stop>0 else 0; target=K/target if target else None
+        return (stop,target) if stop>p and (target is None or 0<target<p) else None
+    if name=='TradeWithPat ORB':     # alleen gebruikt voor de SHORT-variant; de long-ORB heeft een eigen engine
+        import orb
+        return orb.setup(rows,ts)[2]
     step=60 if name in FAST else 300
     a=closed(rows,ts,step)
     if len(a)<120 or a[-1][0]!=ts-step or any(y[0]-x[0]!=step for x,y in zip(a,a[1:])):return None
@@ -140,6 +166,10 @@ def cycle(db,data,ts,names,execution_prices=None):
             for _,c,q,e,cost,stop,target,opened in held:
                 for t,o,hi,lo,cl,v in d[c]:
                     if t<opened or t+step<=last:continue
+                    if q<0:   # short: stop ligt boven, doel onder
+                        if hi>=stop:bot.cover(db,name,c,q,e,cost,max(o,stop),opened,t+step,'stop');break
+                        if lo<=target:bot.cover(db,name,c,q,e,cost,target,opened,t+step,'target');break
+                        continue
                     if lo<=stop:bot.sell(db,name,c,q,cost,min(o,stop),t+step,'stop');break
                     if hi>=target:bot.sell(db,name,c,q,cost,target,t+step,'target');break
                     if strat=='Quant NY EMA12':
@@ -154,6 +184,15 @@ def cycle(db,data,ts,names,execution_prices=None):
                 if eq<=base*.97:status='daily_limit'
                 elif db.execute('SELECT COUNT(*) FROM positions WHERE bot=?',(name,)).fetchone()[0]>=3:status='position_limit'
                 elif db.execute('SELECT 1 FROM positions WHERE bot=? AND coin=?',(name,c)).fetchone():status='already_held'
+                elif s and is_short(name):
+                    stop,target=s;p=execution_prices[c] if execution_prices is not None else a[-1][4]
+                    unit=p*(1-bot.SLIP)*(1-F); risk=stop*(1+bot.SLIP)*(1+F)-unit; multiple=2
+                    target=target or (unit-multiple*risk)/((1+bot.SLIP)*(1+F)); details=dict(stop=stop,target=target,price=p,side='short')
+                    if not 0<target<p<stop or risk<=0:status='invalid_fill'
+                    elif unit-target*(1+bot.SLIP)*(1+F)<multiple*risk-1e-8:status='reward_too_low'
+                    else:
+                        cash=db.execute('SELECT cash FROM accounts WHERE bot=?',(name,)).fetchone()[0];budget=min(cash,eq*.01/risk*unit);status='short' if budget>=10 else 'budget_too_low'
+                        if budget>=10:bot.short(db,name,c,p,budget,stop,target,ts)
                 elif s:
                     stop,target=s;p=execution_prices[c] if execution_prices is not None else a[-1][4];unit=p*(1+bot.SLIP)*(1+F); risk=unit-stop*(1-bot.SLIP)*(1-F);multiple=1 if strat=='Erick Range Break' else 2;target=target or (unit+multiple*risk)/((1-bot.SLIP)*(1-F));details=dict(stop=stop,target=target,price=p)
                     if not 0<stop<p<target or risk<=0:status='invalid_fill'
