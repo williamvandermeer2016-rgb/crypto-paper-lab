@@ -1,20 +1,27 @@
 name: Backtest
 
 # Handmatig starten: tabblad Actions > Backtest > Run workflow.
-# Downloadt koershistorie, draait alle bots (ook backtest-only) en bewaart de resultaten
-# als downloadbaar bestand onderaan de run (Artifacts > backtest_results).
+# Downloadt koershistorie, draait alle bots (ook backtest-only) per kostenniveau (parallel) en
+# analyseert daarna per strategie WANNEER hij werkt (tijdblok, weekdag, markttype, zoek- vs controleperiode).
+# De analyse staat in de log van de stap 'Analyse' en in de samenvatting van de run.
 on:
   workflow_dispatch:
     inputs:
       start:
         description: 'Eerste maand (JJJJ-MM)'
-        default: '2026-08'
+        default: '2025-12'
       end:
         description: 'Laatste maand (JJJJ-MM)'
         default: '2026-11'
       coins:
         description: 'Munten, gescheiden door spaties'
         default: 'BTC ETH SOL XRP LINK'
+      fees:
+        description: 'Kosten per kant, JSON-lijst (0.004 = 0,4%)'
+        default: '[0, 0.001, 0.004]'
+      split:
+        description: 'Begin controleperiode (JJJJ-MM-DD); daarvoor = zoekperiode'
+        default: '2026-08-01'
 
 permissions:
   contents: read
@@ -23,6 +30,10 @@ jobs:
   backtest:
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        fee: ${{ fromJSON(inputs.fees) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,16 +44,20 @@ jobs:
       - name: Koershistorie downloaden
         run: python fetch_history.py --coins ${{ inputs.coins }} --start ${{ inputs.start }} --end ${{ inputs.end }} --out data_1m
       - name: Backtest draaien
-        run: python backtest_tiktok.py data_1m --out backtest_results --progress backtest_results_progress.log
+        run: python backtest_tiktok.py data_1m --out backtest_results --progress backtest_results_progress.log --fee ${{ matrix.fee }}
+      - name: Analyse
+        if: always()
+        run: python analyze_trades.py backtest_results/backtest.sqlite --data data_1m --split ${{ inputs.split }} | tee backtest_results/analyse.txt
       - name: Samenvatting
         if: always()
         run: |
-          { echo '```'; cat backtest_results/daily_report.txt 2>/dev/null || echo "Geen rapport"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Kosten per kant: ${{ matrix.fee }}"; echo '```'; cat backtest_results/daily_report.txt 2>/dev/null || echo "Geen rapport"; cat backtest_results/analyse.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: backtest_results
+          name: backtest_results_fee_${{ matrix.fee }}
           path: |
             backtest_results/*.csv
             backtest_results/daily_report.txt
+            backtest_results/analyse.txt
           retention-days: 30

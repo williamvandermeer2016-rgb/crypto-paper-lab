@@ -34,6 +34,8 @@ def run(folder,out,cleanup=True,progress=None):
     bot.export_research(db,out);bot.report(db)
     with sqlite3.connect(Path(out)/'backtest.sqlite') as f: db.backup(f)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('folder');p.add_argument('--out',default='tiktok_backtest_results');p.add_argument('--progress');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('folder');p.add_argument('--out',default='tiktok_backtest_results');p.add_argument('--progress')
+    p.add_argument('--fee',type=float,help='fee per kant, bv. 0.001 = 0,1%% (standaard: bot.FEE)');a=p.parse_args()
+    if a.fee is not None: bot.FEE=a.fee; print(f'Fee per kant: {a.fee*100:.2f}%',flush=True)
     prog=open(a.progress,'a') if a.progress else None
     run(a.folder,a.out,progress=prog)
