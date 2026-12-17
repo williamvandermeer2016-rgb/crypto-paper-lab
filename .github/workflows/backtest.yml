@@ -8,6 +8,9 @@ name: Backtest
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "intraday = snelle strategieen (1m/5m) | dag = langzame strategieen op dagkoersen (backtest_daily.py)"
+        default: 'intraday'
       chunks:
         description: 'Stukken als JSON: start (opwarmmaand), end, since (eerste dag met trades)'
         default: '[{"start":"2025-11","end":"2026-02","since":"2025-12-01"},{"start":"2026-02","end":"2026-05","since":"2026-03-01"},{"start":"2026-05","end":"2026-08","since":"2026-06-01"},{"start":"2026-08","end":"2026-11","since":"2026-09-01"}]'
@@ -26,6 +29,7 @@ permissions:
 
 jobs:
   backtest:
+    if: inputs.mode == 'intraday'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
@@ -55,7 +59,7 @@ jobs:
 
   analyse:
     needs: backtest
-    if: always()
+    if: always() && inputs.mode == 'intraday'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -78,3 +82,24 @@ jobs:
           python merge_backtests.py samen.sqlite parts/*/backtest.sqlite
           python analyze_trades.py samen.sqlite --data data_1m --split ${{ inputs.split }} | tee analyse.txt
           { echo "## Kosten per kant: ${{ matrix.fee }}"; echo '```'; cat analyse.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  dag:
+    # Langzame strategieen over meerdere jaren. Let op: munten zijn de grote munten van NU (overlevers);
+    # ingestorte munten (LUNA, FTT, ...) ontbreken, waardoor 'kopen en vasthouden' te mooi uitvalt.
+    if: inputs.mode == 'dag'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fee: ${{ fromJSON(inputs.fees) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dagkoersen downloaden
+        run: python fetch_history.py --interval 1d --coins BTC ETH BNB XRP ADA DOGE SOL DOT LINK LTC BCH TRX XLM ETC ATOM AVAX UNI FIL NEAR ALGO --start 2019-01 --end 2026-11 --out data_1d
+      - name: Dag-backtest
+        run: |
+          python backtest_daily.py data_1d --fee ${{ matrix.fee }} --split 2023-01-01 | tee dag.txt
+          { echo "## Dag-backtest, kosten per kant: ${{ matrix.fee }}"; echo '```'; cat dag.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
