@@ -49,5 +49,13 @@ class RenderStorage(unittest.TestCase):
         self.assertEqual(sqlite3.connect(ra.dbpath).execute("SELECT value FROM state WHERE key='y'").fetchone()[0], '1')
         os.environ['DATABASE_URL'] = URL
 
+    def test_website_reads_compressed_snapshot(self):
+        ra = self.ra
+        db = ra.load(); self.bot.init(db); db.close(); ra.push_pg(force=True)
+        self.assertEqual(self.pg_payload()[:2], b'\x1f\x8b')
+        data = ra.read_snapshot(); self.assertIsNotNone(data)            # werkkopie
+        ra._pg_loaded = False; data = ra.read_snapshot(); self.assertIsNotNone(data)   # direct uit PostgreSQL (gzip)
+        data, err = ra.snapshot(); self.assertIsNone(err)
+
 
 if __name__ == '__main__': unittest.main()
