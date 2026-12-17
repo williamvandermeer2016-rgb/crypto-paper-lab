@@ -2,6 +2,8 @@
 import sqlite3, unittest
 from datetime import datetime
 import bot, orb, tiktok_strategies as tik
+import bot
+bot.BOTS=list(dict.fromkeys(bot.INTRADAY_BOTS+bot.BOTS))   # gearchiveerde intraday-bots testen alsof ze live staan
 
 
 def long_fixture():
@@ -20,7 +22,7 @@ def mirror(rows, K=101.5 * 101.5):
 
 class Short(unittest.TestCase):
     def test_registry(self):
-        self.assertIn('TradeWithPat ORB SHORT', bot.BOTS)                 # live (5m)
+        self.assertIn('TradeWithPat ORB SHORT', bot.INTRADAY_BOTS)        # gearchiveerd (alleen live met LIVE_INTRADAY=1)
         for n in ('TJR Liquidity SHORT', 'TJR NY Open SHORT'):
             self.assertIn(n, tik.NAMES); self.assertNotIn(n, bot.BOTS)    # 1m: alleen backtest, net als long
         self.assertIn('Soup 8AM IFVG SHORT', bot.BOTS)                      # uitzondering: live via fast_live (dec 2026)

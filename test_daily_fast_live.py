@@ -65,3 +65,11 @@ class FastLive(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class Opgeruimd(unittest.TestCase):
+    def test_default_live_set(self):
+        import importlib, os
+        os.environ.pop('LIVE_INTRADAY', None); b = importlib.reload(bot)
+        self.assertNotIn('MultiFactor', b.BOTS); self.assertNotIn('TradeWithPat ORB', b.BOTS)
+        for n in ['Turtle 20/10 (19 munten)', 'Top-5 momentum + BTC', 'Soup 8AM IFVG SHORT', 'Turtle Donchian Dag']: self.assertIn(n, b.BOTS)

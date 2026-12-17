@@ -34,3 +34,17 @@ class Daily(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class Delisted(unittest.TestCase):
+    def test_crash_then_delist_counts_loss(self):
+        import random
+        btc = [100.0] * 600; luna = [100 * 1.01 ** i for i in range(400)] + [100 * 1.01 ** 399 * .5 ** k for k in range(1, 30)]
+        data, days = make({'BTC': btc, 'LUNA': luna})
+        curve, n = bd.simulate(data, days, bd.s_hold, 0)
+        # LUNA stort in en verdwijnt; daarna mag de waarde niet meer veranderen door LUNA en mag het niet crashen
+        self.assertLess(curve[-1][1], curve[430][1] * 1.0001); self.assertGreater(n, 1)
+        self.assertNotIn('LUNA', bd.ENDED - {'LUNA'})
+
+    def test_turtle_variants(self):
+        for k in ('Turtle 20/10', 'Turtle 30/15', 'Turtle 55/20'): self.assertIn(k, bd.STRATEGIES)

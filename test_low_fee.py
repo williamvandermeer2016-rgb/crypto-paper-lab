@@ -1,6 +1,8 @@
 """Tests voor de lage-kosten-varianten (0,1%) en de reden-kolom in het rapport."""
 import sqlite3, time, unittest
 import bot, storage
+import bot
+bot.BOTS=list(dict.fromkeys(bot.INTRADAY_BOTS+bot.BOTS))   # gearchiveerde intraday-bots testen alsof ze live staan
 
 
 class LowFee(unittest.TestCase):
@@ -8,7 +10,7 @@ class LowFee(unittest.TestCase):
         self.assertEqual(bot.base_name('Grid 0,1%'), 'Grid')
         self.assertEqual(bot.fee_for('Grid 0,1%'), .001)
         self.assertEqual(bot.fee_for('Grid'), bot.FEE)
-        for b in bot.LOW_FEE_LEGACY + bot.LOW_FEE_TIK: self.assertIn(b, bot.BOTS)
+        for b in bot.LOW_FEE_LEGACY + bot.LOW_FEE_TIK: self.assertIn(b, bot.INTRADAY_BOTS)
 
     def test_buy_sell_use_own_fee(self):
         db = sqlite3.connect(':memory:'); bot.init(db)

@@ -20,7 +20,11 @@ LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE 
 # boven zijn 200-uursgemiddelde staat. Daalt de markt, dan wachten ze; open posities lopen gewoon af.
 BF=' +BTC'; BTC_FILTER_BOTS=['Trend','Breakout','Momentum','MultiFactor']; BTC_FILTER_LEGACY=[b+BF for b in BTC_FILTER_BOTS]
 LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY+BTC_FILTER_LEGACY
-BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY+daily_live.NAMES+fast_live.NAMES
+# Opgeruimd (17 dec 2026): de snelle 15m/5m-strategieen verloren in de jaar-backtest ook zonder kosten.
+# Hun code blijft bestaan (backtests gebruiken hem), maar live draaien ze alleen nog met LIVE_INTRADAY=1.
+INTRADAY_BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY
+INTRADAY_LIVE=os.getenv('LIVE_INTRADAY')=='1'
+BOTS=(INTRADAY_BOTS if INTRADAY_LIVE else [])+daily_live.NAMES+trend_live.NAMES+etf_live.NAMES+fast_live.NAMES
 def base_name(b):
     for suffix in (LF,BF):
         if b.endswith(suffix): return b[:-len(suffix)]
@@ -284,18 +288,33 @@ def synthetic(ts):
         h=[[g[0][0],g[0][1],max(x[2] for x in g),min(x[3] for x in g),g[-1][4],sum(x[5] for x in g)] for g in [series[i:i+4] for i in range(0,1200,4)]];out[c]=(series,h)
     return out
 
+def refresh_prices(db):
+    """Licht koersen bijwerken (2 verzoeken) voor de waarde van open posities en de benchmark,
+    nu de zware 15m-scan van 40 munten niet meer draait."""
+    global PAIR_MAP
+    held=[r[0] for r in db.execute('SELECT DISTINCT coin FROM positions')]
+    _,PAIR_MAP=universe(public('AssetPairs'),public('Ticker'))
+    row=db.execute("SELECT value FROM state WHERE key='prices'").fetchone(); prices=json.loads(row[0]) if row else {}
+    want=set(held)|set(COINS)
+    prices.update(live_prices({c:prices.get(c,0) for c in want}))
+    db.execute("INSERT OR REPLACE INTO state VALUES('prices',?)",(json.dumps({c:p for c,p in prices.items() if p}),))
+
 def live_tick(db,ts):
     errors=[]
-    last=db.execute("SELECT value FROM state WHERE key='last'").fetchone()
-    slot=ts//900*900
-    if not last or int(last[0])<slot:
-        try:
-            d=live_data(db); cycle(db,d,slot,live_prices({c:a[-1][4] for c,(a,h) in d.items() if a}))
-        except Exception as e: errors.append('15m: '+str(e))
-    # Refresh the clock after the slower legacy scan; do not enter on an old candle.
-    now=int(time.time())//300*300
-    try: orb.live_scan(db,now)
-    except Exception as e: errors.append('ORB: '+str(e))
+    if INTRADAY_LIVE:
+        last=db.execute("SELECT value FROM state WHERE key='last'").fetchone()
+        slot=ts//900*900
+        if not last or int(last[0])<slot:
+            try:
+                d=live_data(db); cycle(db,d,slot,live_prices({c:a[-1][4] for c,(a,h) in d.items() if a}))
+            except Exception as e: errors.append('15m: '+str(e))
+        # Refresh the clock after the slower legacy scan; do not enter on an old candle.
+        now=int(time.time())//300*300
+        try: orb.live_scan(db,now)
+        except Exception as e: errors.append('ORB: '+str(e))
+    else:
+        try: refresh_prices(db)
+        except Exception as e: errors.append('Koersen: '+str(e))
     try: trend_live.live_scan(db,int(time.time()))
     except Exception as e: errors.append('Dagtrend: '+str(e))
     try: etf_live.live_scan(db,int(time.time()))

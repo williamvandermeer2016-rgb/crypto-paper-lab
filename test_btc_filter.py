@@ -1,13 +1,15 @@
 """Tests voor de BTC-filter-varianten ('<bot> +BTC')."""
 import sqlite3, time, unittest
 import bot
+import bot
+bot.BOTS=list(dict.fromkeys(bot.INTRADAY_BOTS+bot.BOTS))   # gearchiveerde intraday-bots testen alsof ze live staan
 
 
 class BtcFilter(unittest.TestCase):
     def test_names_fee(self):
         self.assertEqual(bot.base_name('Momentum +BTC'), 'Momentum')
         self.assertEqual(bot.fee_for('Momentum +BTC'), bot.FEE)
-        for b in bot.BTC_FILTER_LEGACY: self.assertIn(b, bot.BOTS); self.assertIn(b, bot.LEGACY_ALL)
+        for b in bot.BTC_FILTER_LEGACY: self.assertIn(b, bot.INTRADAY_BOTS); self.assertIn(b, bot.LEGACY_ALL)
 
     def test_uptrend(self):
         up = [[i, 0, 0, 0, 100 + i, 1] for i in range(220)]
