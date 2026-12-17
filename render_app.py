@@ -170,14 +170,15 @@ def dashboard_data(db,trade_limit=25):
 
 def read_snapshot(**kw):
     # Read a committed snapshot independently of the trading worker; never write to it.
-    if LOCAL:
+    # Lokaal, en op Render zodra de worker de stand heeft geladen: lees de actuele werkkopie (alleen-lezen).
+    if LOCAL or (_pg_loaded and dbpath.exists()):
         if not dbpath.exists(): return None
         with contextlib.closing(sqlite3.connect(f'file:{dbpath}?mode=ro',uri=True,timeout=30)) as db: return dashboard_data(db,**kw)
     with connect() as p:
         row=p.execute('SELECT payload FROM paper_snapshot WHERE id=1').fetchone()
     if not row: return None
     with contextlib.closing(sqlite3.connect(':memory:')) as db:
-        db.deserialize(bytes(row[0])); return dashboard_data(db,**kw)
+        db.deserialize(_decode(row[0])); return dashboard_data(db,**kw)     # snapshot is gzip-gecomprimeerd
 def read_dashboard(): return read_snapshot()
 
 # ---------- formatting ----------
