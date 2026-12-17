@@ -1,5 +1,7 @@
 import unittest,sqlite3
 import bot,tiktok_strategies as t
+import bot
+bot.BOTS=list(dict.fromkeys(bot.INTRADAY_BOTS+bot.BOTS))   # gearchiveerde intraday-bots testen alsof ze live staan
 class Test(unittest.TestCase):
  def test_aggregate(self):
   a=[[i*60,10,12,9,11,1] for i in range(6)]

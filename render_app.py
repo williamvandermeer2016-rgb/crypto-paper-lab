@@ -90,6 +90,14 @@ def notify(db,ts):
         with contextlib.redirect_stdout(buf): bot.report(db)
         if send('PAPER TRADING | '+bot.datetime.now(bot.timezone.utc).isoformat()+'\n'+buf.getvalue()):
             db.execute("INSERT OR REPLACE INTO state VALUES('telegram_report',?)",(str(bucket),)); save(db)
+def alert_errors(db,errors,ts,every=6*3600):
+    """Stuur een Telegram-melding bij een scanfout; per soort fout hooguit 1x per 6 uur."""
+    for e in errors:
+        kind=e.split(':',1)[0]; key='alert_'+kind
+        row=db.execute('SELECT value FROM state WHERE key=?',(key,)).fetchone()
+        if row and ts-int(row[0])<every: continue
+        if send('LET OP | scanfout bij '+kind+': '+e[len(kind)+1:].strip()[:300]+' (volgende melding over deze fout hooguit over 6 uur)'):
+            db.execute('INSERT OR REPLACE INTO state VALUES(?,?)',(key,str(ts))); save(db)
 def run_tick():
     """Eén scan: data ophalen, strategieën draaien, opschonen, opslaan, Telegram. Gebruikt door worker en GitHub Actions."""
     global status,latest
@@ -100,7 +108,8 @@ def run_tick():
             with contextlib.redirect_stdout(buf): bot.report(db)
             latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'
             if errors: status+=' · '+ '; '.join(errors)
-            try: notify(db,ts)
+            if errors: print('Scanfout: '+'; '.join(errors),flush=True)       # ook zichtbaar in de Render/GitHub-logs
+            try: notify(db,ts); alert_errors(db,errors,ts)
             except Exception: status+=' · Telegram error (check settings)'
     return status
 def daily_backup(now=None):

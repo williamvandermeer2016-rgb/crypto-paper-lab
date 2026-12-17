@@ -253,3 +253,13 @@ Intraday-backtest 12 mnd (dec 2025–nov 2026, 5 munten, 46 strategieën, fee 0/
 Dag-backtest (`backtest_daily.py`, 20 munten Binance USDT, 2019–nov 2026, controle vanaf 2023): langzaam trendvolgen positief, vooral minder diepe dalen (Turtle 20/10 −40% max vs vasthouden −83%); in controleperiode wint BTC vasthouden op rendement. Kanttekening: survivorship bias (huidige grote munten).
 Gekozen richting (William): C = A (langzaam trendvolgen, hoofdproject) + B (Soup SHORT klein op papier).
 Nieuw live: `daily_live.py` ('Turtle 20/10 (19 munten)', 'Top-5 momentum + BTC', zelfde regels als backtest_daily, 1x per dag na 00:05 UTC, Kraken EUR, geen BNB) en `fast_live.py` ('Soup 8AM IFVG SHORT' op 1m, alleen 08–12 NY of met open positie, haalt gemiste minuten in met tik.cycle). Backtest-workflow: mode intraday (kwartalen parallel + analyse) of dag. Tests: test_backtest_daily.py, test_daily_fast_live.py.
+
+## 18. Opruimen en robuustheidscontrole (17 dec 2026)
+- Live draaien nu alleen: Benchmark, Turtle 20/10 (19 munten), Top-5 momentum + BTC, Turtle Donchian Dag, RevXL Dagtrend, ETF-bots, Soup 8AM IFVG SHORT.
+- De snelle 15m/5m-strategieen (legacy, 0,1%, +BTC, ORB, Pat, TJR, ...) staan alleen nog in backtests. Terugzetten: env-variabele `LIVE_INTRADAY=1`.
+- Zonder de zware scan houdt `bot.refresh_prices` de koersen bij (2 Kraken-verzoeken).
+- Scanfouten komen nu in de logs (`Scanfout: ...`) en als Telegram-melding (`LET OP | scanfout bij ...`), hooguit 1x per 6 uur per soort.
+- Dag-backtest met brede set van 34 munten, inclusief ingestorte/verdwenen munten (LUNA tot 2022-05, FTT, WAVES, XMR, MATIC, EOS, ...). 0,1% kosten:
+  - Turtle 20/10: +47%/jr, max daling -41%, controle (2023+) +22%/jr. Turtle 30/15 en 55/20 bijna gelijk -> robuust voor instellingen.
+  - Top-5 momentum + BTC: +81%/jr maar controle maar +4%/jr en max daling -63% -> fragiel, hing vooral op 2021.
+  - BTC vasthouden: controle +39%/jr, nog steeds het beste in de controleperiode.

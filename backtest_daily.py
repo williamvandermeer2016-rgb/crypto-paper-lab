@@ -15,6 +15,8 @@ Uitvoering: signaal op de dagslot, handelen op de opening van de volgende dag, k
 Portefeuille: gelijk gewicht per munt die meedoet; alleen gehandeld als er munten bij komen of af gaan (munten die later zijn genoteerd doen mee vanaf dag 200).
 Zoek-/controleperiode: rapport per periode en per jaar, zodat je ziet of iets blijft werken.
 
+Munten die van de beurs verdwijnen (zoals LUNA) gelden als verkocht tegen hun laatste slot.
+
 Gebruik: python backtest_daily.py data_1d --fee 0.001 --split 2023-01-01
 """
 import argparse, csv, math
@@ -39,7 +41,10 @@ def sma(v, n): return sum(v[-n:]) / n if len(v) >= n else None
 
 
 # ---- signalen: geven per dag {munt: gewicht} terug (som <= 1); None = huidige houden ----
-def eligible(hist, n=200): return [c for c, h in hist.items() if len(h) >= n]
+def eligible(hist, n=200): return [c for c, h in hist.items() if len(h) >= n and c not in ENDED]
+
+
+ENDED = set()   # munten zonder data meer op de huidige dag (gevuld door simulate)
 
 
 def s_hold(hist, day_i, state):
@@ -76,14 +81,19 @@ def make_topk(k, look=30):
     return f
 
 
-def s_turtle(hist, day_i, state):
-    cs = eligible(hist); held = state.setdefault('held', set())
-    for c in cs:
-        h = hist[c]
-        if c not in held and h[-1] > max(h[-21:-1]): held.add(c)
-        elif c in held and h[-1] < min(h[-11:-1]): held.discard(c)
-    held &= set(cs)
-    return {c: 1 / len(cs) for c in held} if cs else {}
+def make_turtle(n_in=20, n_out=10):
+    def f(hist, day_i, state):
+        cs = eligible(hist); held = state.setdefault('held', set())
+        for c in cs:
+            h = hist[c]
+            if c not in held and h[-1] > max(h[-1 - n_in:-1]): held.add(c)
+            elif c in held and h[-1] < min(h[-1 - n_out:-1]): held.discard(c)
+        held &= set(cs)
+        return {c: 1 / len(cs) for c in held} if cs else {}
+    return f
+
+
+s_turtle = make_turtle(20, 10)
 
 
 STRATEGIES = {
@@ -91,13 +101,14 @@ STRATEGIES = {
     'SMA-filter 50': make_sma(50), 'SMA-filter 100': make_sma(100), 'SMA-filter 200': make_sma(200),
     'Momentum 30d': make_mom(30), 'Momentum 90d': make_mom(90),
     'Top-3 momentum + BTC-filter': make_topk(3), 'Top-5 momentum + BTC-filter': make_topk(5),
-    'Turtle 20/10': s_turtle,
+    'Turtle 20/10': s_turtle, 'Turtle 30/15': make_turtle(30, 15), 'Turtle 55/20': make_turtle(55, 20),
 }
 
 
 def simulate(data, days, strat, fee):
     """Dagelijkse simulatie; geeft lijst (dag, waarde) en aantal transacties terug."""
     hist = {}; weights = {}; value = 1.0; curve = []; trades = 0; state = {}; pending = None; turnover_cost = 0
+    last_day = {c: max(s) for c, s in data.items()}
     for i, d in enumerate(days):
         # 1) open: voer het gisteren besloten gewicht uit (tegen opening, met kosten)
         if pending is not None and set(pending) == set(weights): pending = None   # zelfde munten: niet bijsturen
@@ -108,6 +119,9 @@ def simulate(data, days, strat, fee):
                 trades += len(set(pending) ^ set(weights))   # gekochte + verkochte munten
                 weights = dict(pending)
             pending = None
+        # munt verdwenen van de beurs (geen data meer): positie geldt als verkocht tegen de laatste slot
+        gone = [c for c in weights if d not in data[c] and d > last_day[c]]
+        for c in gone: weights.pop(c); trades += 1
         # 2) open -> slot rendement van de dag op de posities (vanaf opening, want we kochten op de opening)
         ret = 0.0
         for c, w in weights.items():
@@ -118,6 +132,7 @@ def simulate(data, days, strat, fee):
         if weights and 1 + ret > 0:
             weights = {c: w * (data[c][d][1] / data[c][d][0] if d in data[c] else 1) / (1 + ret) for c, w in weights.items()}
         # 3) historie bijwerken en nieuw signaal op de slot
+        ENDED.clear(); ENDED.update(c for c in hist if d > last_day[c])
         for c, s in data.items():
             if d in s: hist.setdefault(c, []).append(s[d][1])
         new = strat(hist, i, state)

@@ -1,6 +1,8 @@
 import unittest,sqlite3
 from datetime import datetime
 import bot,orb
+import bot
+bot.BOTS=list(dict.fromkeys(bot.INTRADAY_BOTS+bot.BOTS))   # gearchiveerde intraday-bots testen alsof ze live staan
 
 class TestORB(unittest.TestCase):
     def setUp(self):
