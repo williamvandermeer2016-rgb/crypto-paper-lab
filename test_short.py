@@ -21,8 +21,9 @@ def mirror(rows, K=101.5 * 101.5):
 class Short(unittest.TestCase):
     def test_registry(self):
         self.assertIn('TradeWithPat ORB SHORT', bot.BOTS)                 # live (5m)
-        for n in ('Soup 8AM IFVG SHORT', 'TJR Liquidity SHORT', 'TJR NY Open SHORT'):
+        for n in ('TJR Liquidity SHORT', 'TJR NY Open SHORT'):
             self.assertIn(n, tik.NAMES); self.assertNotIn(n, bot.BOTS)    # 1m: alleen backtest, net als long
+        self.assertIn('Soup 8AM IFVG SHORT', bot.BOTS)                      # uitzondering: live via fast_live (dec 2026)
         self.assertFalse(any('SHORT' in n for n in bot.LOW_FEE_TIK))
 
     def test_mirror_gives_breakdown_short(self):

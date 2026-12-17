@@ -246,3 +246,10 @@ Nieuwe live bots `Trend +BTC`, `Breakout +BTC`, `Momentum +BTC`, `MultiFactor +B
 Werkwijze (`tiktok_strategies.setup`): candles spiegelen (x → K/x, hoog↔laag, K=2·prijs²), bestaande long-regels draaien op het spiegelbeeld, stop/doel terugvertalen. Boekhouding (`bot.short`/`bot.cover`): onderpand = budget, geen hefboom; zelfde fee/slippage + financieringskosten `FUNDING_8H`=0,01% per 8 uur. Trades: side SHORT/COVER; rapporten tellen SELL én COVER. Geen 0,1%-varianten voor shorts. Test: test_short.py.
 
 - 16 dec: PR #3 (batch 5) bijgewerkt op main; Fitz 8AM ORB en Fitz 18:00 ORB kregen ook een SHORT-variant (backtest-only, net als de long-versie). Totaal 46 strategienamen.
+
+## 17. Jaar-backtest en nieuwe richting (17 dec 2026)
+
+Intraday-backtest 12 mnd (dec 2025–nov 2026, 5 munten, 46 strategieën, fee 0/0,1/0,4%): vrijwel alles verliest ook bij 0% kosten → strategieprobleem, geen kostenprobleem. Enige consistente (zoek+controle, 0%): Soup 8AM IFVG SHORT (niet meer bij 0,1%). Benchmark −40% dat jaar.
+Dag-backtest (`backtest_daily.py`, 20 munten Binance USDT, 2019–nov 2026, controle vanaf 2023): langzaam trendvolgen positief, vooral minder diepe dalen (Turtle 20/10 −40% max vs vasthouden −83%); in controleperiode wint BTC vasthouden op rendement. Kanttekening: survivorship bias (huidige grote munten).
+Gekozen richting (William): C = A (langzaam trendvolgen, hoofdproject) + B (Soup SHORT klein op papier).
+Nieuw live: `daily_live.py` ('Turtle 20/10 (19 munten)', 'Top-5 momentum + BTC', zelfde regels als backtest_daily, 1x per dag na 00:05 UTC, Kraken EUR, geen BNB) en `fast_live.py` ('Soup 8AM IFVG SHORT' op 1m, alleen 08–12 NY of met open positie, haalt gemiste minuten in met tik.cycle). Backtest-workflow: mode intraday (kwartalen parallel + analyse) of dag. Tests: test_backtest_daily.py, test_daily_fast_live.py.

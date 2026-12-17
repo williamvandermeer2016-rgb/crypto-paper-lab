@@ -3,6 +3,8 @@ from telegram_link import send
 import orb
 import tiktok_strategies as tik
 import trend_live
+import daily_live
+import fast_live
 import etf_live
 import json, time, sqlite3, urllib.request, urllib.parse, argparse, math, random
 from pathlib import Path
@@ -18,7 +20,7 @@ LOW_FEE_LEGACY=[b+LF for b in LEGACY_BOTS]; LOW_FEE_TIK=[n+LF for n in TIK_LIVE 
 # boven zijn 200-uursgemiddelde staat. Daalt de markt, dan wachten ze; open posities lopen gewoon af.
 BF=' +BTC'; BTC_FILTER_BOTS=['Trend','Breakout','Momentum','MultiFactor']; BTC_FILTER_LEGACY=[b+BF for b in BTC_FILTER_BOTS]
 LEGACY_ALL=LEGACY_BOTS+LOW_FEE_LEGACY+BTC_FILTER_LEGACY
-BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY
+BOTS=LEGACY_BOTS+[orb.NAME]+TIK_LIVE+trend_live.NAMES+etf_live.NAMES+LOW_FEE_LEGACY+LOW_FEE_TIK+BTC_FILTER_LEGACY+daily_live.NAMES+fast_live.NAMES
 def base_name(b):
     for suffix in (LF,BF):
         if b.endswith(suffix): return b[:-len(suffix)]
@@ -233,7 +235,8 @@ QUIET={'no_signal','already_held','checked'}          # komen altijd voor; allee
 def max_silence(b):
     """Hoe lang een bot zonder logregel mag zijn voordat het rapport alarm slaat (seconden)."""
     if b in etf_live.NAMES: return 4*86400            # beurs: weekend + feestdag
-    if b in trend_live.NAMES: return 30*3600          # 1x per dag
+    if b in trend_live.NAMES+daily_live.NAMES: return 30*3600   # 1x per dag
+    if b in fast_live.NAMES: return 24*3600           # alleen actief 15:00-18:00 NL
     return 2*3600
 
 def reason(db,b,now=None):
@@ -242,7 +245,7 @@ def reason(db,b,now=None):
     last=db.execute('SELECT MAX(ts) FROM research_signals WHERE bot=?',(b,)).fetchone()[0]
     if last is None: return 'nog geen scan'
     if now-last>max_silence(b): return f'LET OP: geen scan sinds {(now-last)//3600} u'
-    since=last-(max_silence(b) if b in trend_live.NAMES+etf_live.NAMES else 4*3600)   # venster vanaf de laatste scan
+    since=last-(max_silence(b) if b in trend_live.NAMES+etf_live.NAMES+daily_live.NAMES+fast_live.NAMES else 4*3600)   # venster vanaf de laatste scan
     rows=db.execute('SELECT status,COUNT(*) FROM research_signals WHERE bot=? AND ts>=? GROUP BY status ORDER BY 2 DESC',(b,since)).fetchall()
     loud=[(st,n) for st,n in rows if st not in QUIET]
     st,n=(loud or rows or [('no_signal',0)])[0]
@@ -297,6 +300,10 @@ def live_tick(db,ts):
     except Exception as e: errors.append('Dagtrend: '+str(e))
     try: etf_live.live_scan(db,int(time.time()))
     except Exception as e: errors.append('ETF: '+str(e))
+    try: daily_live.live_scan(db,int(time.time()))
+    except Exception as e: errors.append('Dag-trend 19 munten: '+str(e))
+    try: fast_live.live_scan(db,int(time.time()))
+    except Exception as e: errors.append('Soup SHORT 1m: '+str(e))
     return errors
 
 def main():
