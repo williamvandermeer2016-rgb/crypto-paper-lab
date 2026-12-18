@@ -98,12 +98,24 @@ def alert_errors(db,errors,ts,every=6*3600):
         if row and ts-int(row[0])<every: continue
         if send('LET OP | scanfout bij '+kind+': '+e[len(kind)+1:].strip()[:300]+' (volgende melding over deze fout hooguit over 6 uur)'):
             db.execute('INSERT OR REPLACE INTO state VALUES(?,?)',(key,str(ts))); save(db)
+GAP_ALERT=20*60      # langer dan 20 min geen scan = de bot heeft stilgelegen (slapen, herstart of storing)
+def check_gap(db,ts):
+    """Meld via Telegram als er sinds de vorige scan te veel tijd zit. Kan pas na het wakker worden, dus achteraf."""
+    row=db.execute("SELECT value FROM state WHERE key='last_tick'").fetchone()
+    db.execute("INSERT OR REPLACE INTO state VALUES('last_tick',?)",(str(ts),))
+    if not row or ts-int(row[0])<=GAP_ALERT: return None
+    a=datetime.fromtimestamp(int(row[0]),NL); b=datetime.fromtimestamp(ts,NL); m=(ts-int(row[0]))//60
+    msg=f'LET OP | bot lag stil van {a:%d-%m %H:%M} tot {b:%d-%m %H:%M} ({m//60}u{m%60:02d}m). Waarschijnlijk sliep Render (geen bezoek) of herstartte hij. Check of UptimeRobot aanstaat.'
+    print(msg,flush=True)
+    try: send(msg)
+    except Exception: pass
+    return msg
 def run_tick():
     """Eén scan: data ophalen, strategieën draaien, opschonen, opslaan, Telegram. Gebruikt door worker en GitHub Actions."""
     global status,latest
     with lock:
         with contextlib.closing(load()) as db:
-            bot.init(db); ts=int(time.time())//300*300; status='Scan running'; errors=bot.live_tick(db,ts); storage.retention(db,vacuum=LOCAL); save(db)
+            bot.init(db); ts=int(time.time())//300*300; status='Scan running'; LOCAL or check_gap(db,ts); errors=bot.live_tick(db,ts); storage.retention(db,vacuum=LOCAL); save(db)
             buf=io.StringIO()
             with contextlib.redirect_stdout(buf): bot.report(db)
             latest=buf.getvalue(); status='Last scan '+datetime.now(NL).strftime('%d %b %Y, %H:%M')+' (NL)'

@@ -25,4 +25,15 @@ class Prices(unittest.TestCase):
         self.assertEqual(set(prices), set(bot.COINS) | {'DOGE'})
 
 
+
+
+
+class Gap(unittest.TestCase):
+    def test_gap_alert(self):
+        db = sqlite3.connect(':memory:'); bot.init(db); sent = []
+        with mock.patch.object(ra, 'send', lambda m: sent.append(m) or True):
+            self.assertIsNone(ra.check_gap(db, 1_000_000))            # eerste scan
+            self.assertIsNone(ra.check_gap(db, 1_000_300))            # 5 min later: normaal
+            msg = ra.check_gap(db, 1_000_300 + 3 * 3600)              # 3 uur gat
+        self.assertEqual(len(sent), 1); self.assertIn('3u00m', msg)
 if __name__ == '__main__': unittest.main()
