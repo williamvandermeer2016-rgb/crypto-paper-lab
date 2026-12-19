@@ -1,0 +1,10 @@
+
+Bot                 Waarde EUR   Rendement    Gesloten   Netto P/L   Laatste 4 uur
+Benchmark             1025.34       2.53%          0       0.00   
+Turtle 20/10 (19 munten)    1000.00       0.00%          0       0.00   gecontroleerd
+Top-5 momentum + BTC    1000.00       0.00%          0       0.00   gecontroleerd
+Turtle Donchian Dag    1000.00       0.00%          0       0.00   geen signaal
+RevXL Dagtrend        1000.00       0.00%          0       0.00   geen signaal
+ETF SMA50/200 + S&P-filter    1000.00       0.00%          0       0.00   gecontroleerd
+ETF EMA50/100         1000.00       0.00%          0       0.00   gecontroleerd
+Soup 8AM IFVG SHORT    1000.00       0.00%          0       0.00   geen signaal
